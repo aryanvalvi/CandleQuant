@@ -1,21 +1,70 @@
-const express = require('express')
-const app = express()
-require("dotenv").config()
-const PORT = parseInt(process.env.PORT, 10) || 5000
-const cors = require("cors")
-const cookieParser = require("cookie-parser")
+const express = require('express');
+const http = require('http');
+const app = express();
+const server = http.createServer(app);
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
+const cors = require('cors');
+const cookieParser = require('cookie-parser');
+const { connectDB } = require('./config/db');
+const User = require('./models/User');
 
+const localWebSocketService = require('./services/localWebSocketService');
+const angelWebSocketService = require('./services/angelWebSocketService');
+
+const PORT = parseInt(process.env.PORT, 10) || 5000;
+
+// CORS setup to allow client dev server
 app.use(cors({
-    origin: process.env.CORS_ORIGIN,
-    credentials: true
-}))
-app.use(cookieParser())
-app.use(express.json())
-app.use(express.urlencoded({ extended: true }))
+    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    credentials: true,
+}));
 
-const strategyRoutes = require('./routes/strategyRoutes')
-app.use('/api/strategies', strategyRoutes)
+app.use(cookieParser());
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-app.listen(PORT, () => {
-    console.log(`Server is running on port ${PORT}`)
-})
+// Connect to Database & Start Trading Daemon + WebSockets
+connectDB().then(() => {
+    User.seedAdminUser();
+    // Auto-start Autonomous Trading Daemon
+    const daemon = require('./engine/liveTradingDaemon');
+    daemon.start();
+
+    // Initialize Local Client WebSocket Hub (/ws/market)
+    localWebSocketService.init(server);
+
+    // Initialize Angel One SmartStream WebSocket 2.0
+    angelWebSocketService.start();
+}).catch(err => {
+    console.error('Database connection error in bootstrap:', err.message);
+});
+
+// Routes
+const authRoutes = require('./routes/authRoutes');
+const strategyRoutes = require('./routes/strategyRoutes');
+const riskRoutes = require('./routes/riskRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
+const backtestRoutes = require('./routes/backtestRoutes');
+
+app.use('/api/auth', authRoutes);
+app.use('/api/strategies', strategyRoutes);
+app.use('/api/risk', riskRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/backtest', backtestRoutes);
+
+// Base Health Check
+app.get('/api/health', (req, res) => {
+    res.json({
+        status: 'online',
+        service: 'CandleQuant Core Server',
+        version: '4.2',
+        timestamp: new Date().toISOString()
+    });
+});
+
+server.listen(PORT, () => {
+    console.log(`🚀 CandleQuant Engine Server is running on port ${PORT}`);
+});
+
+module.exports = app;

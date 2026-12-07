@@ -1,11 +1,13 @@
 
 function calculateCPR(high, low, close) {
     const pivot = Number(((high + low + close) / 3).toFixed(2));
-    const bc = Number(((high + low) / 2).toFixed(2));
-    const tc = Number(((2 * pivot) - bc).toFixed(2));
+    const rawBc = Number(((high + low) / 2).toFixed(2));
+    const rawTc = Number(((2 * pivot) - rawBc).toFixed(2));
 
-    const topBoundary = Math.max(tc, bc);
-    const bottomBoundary = Math.min(tc, bc);
+    const topBoundary = Math.max(rawTc, rawBc);
+    const bottomBoundary = Math.min(rawTc, rawBc);
+    const tc = topBoundary;
+    const bc = bottomBoundary;
     const width = Number(Math.abs(tc - bc).toFixed(2));
 
     // Width categorization as a helper for trending vs range-bound

@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment variables & secrets
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Angel One session tokens, caches & logs
+server/data/
+*.log
+error.log
+
+# Proprietary Trading Strategies (excluded from repo)
+server/src/strategies/
+
+# Build outputs & IDE
+dist/
+client/dist/
+build/
+.vscode/
+.DS_Store
