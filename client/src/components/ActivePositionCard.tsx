@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { ActivePosition, ScannerState, TickerData } from '../types';
 import { api } from '../services/api';
-import { Activity, RefreshCw } from 'lucide-react';
+import { Activity, RefreshCw, TrendingUp } from 'lucide-react';
 
 interface ActivePositionCardProps {
   position: ActivePosition | null;
@@ -26,6 +26,67 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
   const [newProductType, setNewProductType] = useState<'INTRADAY' | 'CARRYFORWARD'>(position?.productType || 'INTRADAY');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pnlHistory, setPnlHistory] = useState<Array<{ time: string; pnl: number }>>([]);
+  const [enabledIndices, setEnabledIndices] = useState<{
+    NIFTY: boolean;
+    BANKNIFTY: boolean;
+    FINNIFTY: boolean;
+  }>({ NIFTY: true, BANKNIFTY: false, FINNIFTY: false });
+  const [togglingIndex, setTogglingIndex] = useState<string | null>(null);
+  const lastTrackedTradeRef = React.useRef<string | null>(null);
+
+  useEffect(() => {
+    api.getStrategyConfig().then((res) => {
+      if (res?.success && res.config?.indices) {
+        setEnabledIndices({
+          NIFTY: res.config.indices.NIFTY !== false,
+          BANKNIFTY: res.config.indices.BANKNIFTY !== false,
+          FINNIFTY: res.config.indices.FINNIFTY !== false,
+        });
+      }
+    }).catch(() => {});
+  }, []);
+
+  const handleToggleIndex = async (sym: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY') => {
+    const nextVal = !enabledIndices[sym];
+    setEnabledIndices((prev) => ({ ...prev, [sym]: nextVal }));
+    setTogglingIndex(sym);
+    try {
+      await api.updateStrategyConfig({ indices: { [sym]: nextVal } });
+    } catch (err: any) {
+      setEnabledIndices((prev) => ({ ...prev, [sym]: !nextVal }));
+      alert('Failed to update index toggle: ' + (err.message || 'Error'));
+    } finally {
+      setTogglingIndex(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!position) {
+      setPnlHistory([]);
+      lastTrackedTradeRef.current = null;
+      return;
+    }
+
+    const timeLabel = new Date().toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+
+    if (lastTrackedTradeRef.current !== position.id) {
+      lastTrackedTradeRef.current = position.id;
+      setPnlHistory([{ time: timeLabel, pnl: position.pnl }]);
+    } else {
+      setPnlHistory((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && Math.abs(last.pnl - position.pnl) < 0.01 && prev.length > 1) {
+          return prev;
+        }
+        return [...prev.slice(-49), { time: timeLabel, pnl: position.pnl }];
+      });
+    }
+  }, [position?.id, position?.pnl]);
 
   const openEditOrder = () => {
     setNewSL(position?.stopLoss || 0);
@@ -94,42 +155,50 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
             </span>
           </div>
 
-          {/* Multi-Index Active Radar Grid */}
+          {/* Multi-Index Active Radar Grid (Click any index to ON/OFF live trading) */}
           <div className="mt-2.5">
             <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-              <span>Multi-Index Radar</span>
-              <span className="text-emerald-600 font-semibold lowercase">first trigger takes trade</span>
+              <span>Trade Index Filter</span>
+              <span className="text-emerald-600 font-semibold lowercase">click card to toggle</span>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              <div className="p-2 bg-slate-50 border border-slate-200/90 rounded-lg text-center">
-                <div className="text-[10px] font-bold text-slate-500 uppercase">NIFTY 50</div>
-                <div className="font-mono text-xs font-black text-slate-900 mt-0.5">
-                  {tickers?.nifty?.spot?.toLocaleString('en-IN', { minimumFractionDigits: 1 }) || '23,660.3'}
-                </div>
-                <div className="text-[10px] font-bold text-emerald-600 font-mono">
-                  +{tickers?.nifty?.change || 0.92}%
-                </div>
-              </div>
-
-              <div className="p-2 bg-slate-50 border border-slate-200/90 rounded-lg text-center">
-                <div className="text-[10px] font-bold text-slate-500 uppercase">BANKNIFTY</div>
-                <div className="font-mono text-xs font-black text-slate-900 mt-0.5">
-                  {tickers?.banknifty?.spot?.toLocaleString('en-IN', { minimumFractionDigits: 1 }) || '55,493.0'}
-                </div>
-                <div className="text-[10px] font-bold text-emerald-600 font-mono">
-                  +{tickers?.banknifty?.change || 0.89}%
-                </div>
-              </div>
-
-              <div className="p-2 bg-slate-50 border border-slate-200/90 rounded-lg text-center">
-                <div className="text-[10px] font-bold text-slate-500 uppercase">FINNIFTY</div>
-                <div className="font-mono text-xs font-black text-slate-900 mt-0.5">
-                  {tickers?.finnifty?.spot?.toLocaleString('en-IN', { minimumFractionDigits: 1 }) || '25,264.6'}
-                </div>
-                <div className="text-[10px] font-bold text-emerald-600 font-mono">
-                  +{tickers?.finnifty?.change || 1.45}%
-                </div>
-              </div>
+              {([
+                { key: 'NIFTY', label: 'NIFTY 50', data: tickers?.nifty, fallback: '25,950.0' },
+                { key: 'BANKNIFTY', label: 'BANKNIFTY', data: tickers?.banknifty, fallback: '64,500.0' },
+                { key: 'FINNIFTY', label: 'FINNIFTY', data: tickers?.finnifty, fallback: '28,500.0' },
+              ] as const).map((item) => {
+                const isOn = enabledIndices[item.key];
+                const chg = item.data?.change ?? 0;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={togglingIndex === item.key}
+                    onClick={() => handleToggleIndex(item.key)}
+                    title={`Click to ${isOn ? 'disable' : 'enable'} ${item.key} trading`}
+                    className={`p-2 rounded-lg text-center border transition-all cursor-pointer select-none ${
+                      isOn
+                        ? 'bg-emerald-50/70 border-emerald-400 shadow-2xs'
+                        : 'bg-slate-50 border-slate-200 opacity-55 hover:opacity-85'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-0.5">
+                      <span className="text-[9px] font-extrabold text-slate-600 uppercase">{item.label}</span>
+                      <span className={`px-1 py-0.2 rounded text-[8px] font-black uppercase ${
+                        isOn ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-500'
+                      }`}>
+                        {isOn ? 'ON' : 'OFF'}
+                      </span>
+                    </div>
+                    <div className="font-mono text-xs font-black text-slate-900 mt-0.5">
+                      {item.data?.spot?.toLocaleString('en-IN', { minimumFractionDigits: 1 }) || item.fallback}
+                    </div>
+                    <div className={`text-[10px] font-bold font-mono ${chg >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                      {chg >= 0 ? '+' : ''}{chg}%
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -138,7 +207,14 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div>
                 <span className="text-[10px] font-semibold text-slate-400">Scanning Rule</span>
-                <p className="font-semibold text-slate-800 text-[11px] truncate">All 3 Indices Armed</p>
+                <p className="font-semibold text-slate-800 text-[11px] truncate">
+                  {(() => {
+                    const active = (['NIFTY', 'BANKNIFTY', 'FINNIFTY'] as const).filter((k) => enabledIndices[k]);
+                    if (active.length === 0) return 'All Indices Paused';
+                    if (active.length === 3) return 'All 3 Indices Armed';
+                    return `${active.join(' + ')} Only`;
+                  })()}
+                </p>
               </div>
               <div>
                 <span className="text-[10px] font-semibold text-slate-400">Desk Sizing</span>
@@ -264,6 +340,63 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Live Trade P&L Chart */}
+        {(() => {
+          const pts = pnlHistory.length >= 2 ? pnlHistory : [
+            { time: 'Start', pnl: 0 },
+            { time: 'Now', pnl: position.pnl }
+          ];
+          const vals = pts.map((p) => p.pnl);
+          const minVal = Math.min(0, ...vals);
+          const maxVal = Math.max(0, ...vals);
+          const range = Math.max(10, maxVal - minVal);
+          const W = 280;
+          const H = 64;
+          const pad = 6;
+          const toX = (i: number) => (i / Math.max(1, pts.length - 1)) * (W - pad * 2) + pad;
+          const toY = (v: number) => H - pad - ((v - minVal) / range) * (H - pad * 2);
+          const zeroY = toY(0);
+          const linePath = pts
+            .map((p, i) => `${i === 0 ? 'M' : 'L'} ${toX(i).toFixed(1)} ${toY(p.pnl).toFixed(1)}`)
+            .join(' ');
+          const areaPath = `${linePath} L ${toX(pts.length - 1).toFixed(1)} ${zeroY.toFixed(1)} L ${toX(0).toFixed(1)} ${zeroY.toFixed(1)} Z`;
+          const strokeColor = position.pnl >= 0 ? '#10b981' : '#ef4444';
+          const fillColor = position.pnl >= 0 ? 'rgba(16, 185, 129, 0.14)' : 'rgba(239, 68, 68, 0.14)';
+
+          return (
+            <div className="mt-3 p-2.5 bg-slate-50/80 border border-slate-200/80 rounded-xl">
+              <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                <span className="flex items-center space-x-1">
+                  <TrendingUp className="w-3 h-3 text-slate-500" />
+                  <span>Live Position P&L Curve</span>
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Min ₹{Math.min(...vals).toFixed(0)} • Max ₹{Math.max(...vals).toFixed(0)}
+                </span>
+              </div>
+              <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-16 overflow-visible">
+                <line
+                  x1={pad}
+                  y1={zeroY}
+                  x2={W - pad}
+                  y2={zeroY}
+                  stroke="#94a3b8"
+                  strokeDasharray="3 3"
+                  strokeWidth="1"
+                />
+                <path d={areaPath} fill={fillColor} />
+                <path d={linePath} fill="none" stroke={strokeColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <circle
+                  cx={toX(pts.length - 1)}
+                  cy={toY(pts[pts.length - 1].pnl)}
+                  r="3"
+                  fill={strokeColor}
+                />
+              </svg>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Trailing Stop & Action Buttons */}

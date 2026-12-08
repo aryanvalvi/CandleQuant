@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import type { TickerData } from '../types';
+import { api } from '../services/api';
 import { LogOut, CheckCircle2, Radio } from 'lucide-react';
 
 interface HeaderProps {
@@ -17,7 +18,12 @@ interface HeaderProps {
   onToggleArmRealTrading?: (armed: boolean) => void;
 }
 
-const LiveTickItem: React.FC<{ symbol: string; ticker?: TickerData }> = ({ symbol, ticker }) => {
+const LiveTickItem: React.FC<{
+  symbol: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY';
+  ticker?: TickerData;
+  enabled: boolean;
+  onToggle: (sym: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY') => void;
+}> = ({ symbol, ticker, enabled, onToggle }) => {
   const [flash, setFlash] = useState<'up' | 'down' | null>(null);
   const prevSpotRef = useRef<number | null>(null);
 
@@ -43,7 +49,21 @@ const LiveTickItem: React.FC<{ symbol: string; ticker?: TickerData }> = ({ symbo
   const isPositive = ticker.change >= 0;
 
   return (
-    <div className="flex items-center space-x-1.5">
+    <div className={`flex items-center space-x-1.5 transition-opacity ${enabled ? 'opacity-100' : 'opacity-55'}`}>
+      <button
+        type="button"
+        onClick={() => onToggle(symbol)}
+        title={`Click to ${enabled ? 'disable' : 'enable'} auto-trading in ${symbol}`}
+        className={`relative inline-flex h-4 w-7 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+          enabled ? 'bg-emerald-500' : 'bg-slate-300'
+        }`}
+      >
+        <span
+          className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition duration-200 ease-in-out ${
+            enabled ? 'translate-x-3' : 'translate-x-0'
+          }`}
+        />
+      </button>
       <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-tight">
         {symbol}
       </span>
@@ -80,6 +100,34 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleArmRealTrading,
 }) => {
   const { user, logout } = useAuth();
+  const [enabledIndices, setEnabledIndices] = useState<{
+    NIFTY: boolean;
+    BANKNIFTY: boolean;
+    FINNIFTY: boolean;
+  }>({ NIFTY: true, BANKNIFTY: false, FINNIFTY: false });
+
+  useEffect(() => {
+    api.getStrategyConfig().then((res) => {
+      if (res?.success && res.config?.indices) {
+        setEnabledIndices({
+          NIFTY: res.config.indices.NIFTY !== false,
+          BANKNIFTY: res.config.indices.BANKNIFTY !== false,
+          FINNIFTY: res.config.indices.FINNIFTY !== false,
+        });
+      }
+    }).catch(() => {});
+  }, []);
+
+  const handleToggleIndex = async (sym: 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY') => {
+    const nextVal = !enabledIndices[sym];
+    setEnabledIndices((prev) => ({ ...prev, [sym]: nextVal }));
+    try {
+      await api.updateStrategyConfig({ indices: { [sym]: nextVal } });
+    } catch (err: any) {
+      setEnabledIndices((prev) => ({ ...prev, [sym]: !nextVal }));
+      alert('Failed to update index toggle: ' + (err.message || 'Error'));
+    }
+  };
 
   const realCash = realBrokerData?.funds?.availableCash ?? 0.00;
   const clientCode = realBrokerData?.clientCode || user?.clientCode || 'CLIENT';
@@ -100,14 +148,14 @@ export const Header: React.FC<HeaderProps> = ({
           </span>
         </div>
 
-        {/* Indices Ticker with Live Flashing Animation */}
+        {/* Indices Ticker with Live Flashing Animation + 1-Click Trade Toggles */}
         {tickers ? (
           <div className="flex items-center space-x-4 text-slate-700 font-medium">
-            <LiveTickItem symbol="NIFTY" ticker={tickers.nifty} />
+            <LiveTickItem symbol="NIFTY" ticker={tickers.nifty} enabled={enabledIndices.NIFTY} onToggle={handleToggleIndex} />
             <span className="text-slate-300">/</span>
-            <LiveTickItem symbol="BANKNIFTY" ticker={tickers.banknifty} />
+            <LiveTickItem symbol="BANKNIFTY" ticker={tickers.banknifty} enabled={enabledIndices.BANKNIFTY} onToggle={handleToggleIndex} />
             <span className="text-slate-300">/</span>
-            <LiveTickItem symbol="FINNIFTY" ticker={tickers.finnifty} />
+            <LiveTickItem symbol="FINNIFTY" ticker={tickers.finnifty} enabled={enabledIndices.FINNIFTY} onToggle={handleToggleIndex} />
           </div>
         ) : (
           <div className="text-slate-400 font-mono text-xs flex items-center space-x-1.5">

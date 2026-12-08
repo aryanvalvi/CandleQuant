@@ -9,18 +9,31 @@ import {
   createSeriesMarkers,
   type IChartApi,
   type ISeriesApi,
+  type IPriceLine,
   type Time
 } from 'lightweight-charts';
 import {
   RotateCcw,
   TrendingUp,
   TrendingDown,
-  AlertCircle
+  AlertCircle,
+  Sun,
+  Moon,
+  Plus,
+  Trash2,
+  Minus
 } from 'lucide-react';
 
 interface LiveMarketChartProps {
   initialSymbol?: string;
   externalTicker?: any; // Live tick from dashboard ticker interval
+}
+
+interface CustomSRLevel {
+  id: string;
+  symbol: string;
+  type: 'SUPPORT' | 'RESISTANCE';
+  price: number;
 }
 
 // Utility to sanitize and deduplicate any time-series data for lightweight-charts
@@ -49,12 +62,33 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
   const [liveQuote, setLiveQuote] = useState<any>(null);
   const [chartError, setChartError] = useState<string | null>(null);
 
+  // Day Light Mode toggle
+  const [isLightMode, setIsLightMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('cq_chart_light_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
   // Overlay toggles
   const [showEMA, setShowEMA] = useState<boolean>(true);
   const [showCPR, setShowCPR] = useState<boolean>(true);
   const [showPivots, setShowPivots] = useState<boolean>(true);
   const [showPDHL, setShowPDHL] = useState<boolean>(true);
   const [showMarkers, setShowMarkers] = useState<boolean>(true);
+
+  // Support & Resistance drawing tools
+  const [drawMode, setDrawMode] = useState<'none' | 'SUPPORT' | 'RESISTANCE'>('none');
+  const [manualSRInput, setManualSRInput] = useState<string>('');
+  const [customSRLevels, setCustomSRLevels] = useState<CustomSRLevel[]>(() => {
+    try {
+      const saved = localStorage.getItem('cq_custom_sr_levels');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Crosshair hover info
   const [hoverInfo, setHoverInfo] = useState<{
@@ -70,6 +104,7 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
   const chartInstanceRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const markersPluginRef = useRef<any>(null);
+  const customPriceLinesRef = useRef<IPriceLine[]>([]);
 
   const ema8SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const ema20SeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
@@ -83,14 +118,53 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
   const pdhSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
   const pdlSeriesRef = useRef<ISeriesApi<'Line'> | null>(null);
 
-  // Store candles in a ref so we can update the active candle on every real-time tick
+  // Store candles & zoom state so 15s refreshes NEVER reset user zoom/scroll
   const candlesRef = useRef<any[]>([]);
   const currentSymbolRef = useRef<string>(selectedSymbol);
+  const hasSetInitialZoomRef = useRef<string | null>(null);
+  const drawModeRef = useRef<'none' | 'SUPPORT' | 'RESISTANCE'>(drawMode);
 
-  // Keep ref updated with current symbol
   useEffect(() => {
     currentSymbolRef.current = selectedSymbol;
   }, [selectedSymbol]);
+
+  useEffect(() => {
+    drawModeRef.current = drawMode;
+  }, [drawMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cq_chart_light_mode', String(isLightMode));
+    } catch {}
+  }, [isLightMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('cq_custom_sr_levels', JSON.stringify(customSRLevels));
+    } catch {}
+  }, [customSRLevels]);
+
+  const addCustomSRLevel = (type: 'SUPPORT' | 'RESISTANCE', priceVal: number) => {
+    if (!priceVal || isNaN(priceVal) || priceVal <= 0) return;
+    const rounded = Number(priceVal.toFixed(2));
+    setCustomSRLevels((prev) => [
+      ...prev,
+      {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        symbol: currentSymbolRef.current,
+        type,
+        price: rounded,
+      },
+    ]);
+  };
+
+  const removeCustomSRLevel = (id: string) => {
+    setCustomSRLevels((prev) => prev.filter((l) => l.id !== id));
+  };
+
+  const clearSymbolSRLevels = () => {
+    setCustomSRLevels((prev) => prev.filter((l) => l.symbol !== selectedSymbol));
+  };
 
   // Fetch full live chart data from backend
   const fetchLiveChart = async (sym: string = selectedSymbol, isInitial: boolean = false) => {
@@ -101,7 +175,6 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
     try {
       const res = await api.getLiveChart(sym);
       if (res && res.success && res.chartData) {
-        // Guard against race conditions if user clicked another symbol while fetching
         if (currentSymbolRef.current === sym) {
           setChartData(res);
           if (res.quote) setLiveQuote(res.quote);
@@ -123,8 +196,8 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
 
   // Initial load and periodic refresh of 5m candles every 15s
   useEffect(() => {
-    // Reset series and chart data immediately when user switches symbols
     candlesRef.current = [];
+    hasSetInitialZoomRef.current = null;
     setChartData(null);
     setHoverInfo(null);
     setChartError(null);
@@ -142,14 +215,12 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
   useEffect(() => {
     if (!externalTicker || loading) return;
 
-    // Strictly ensure we only apply tick matching the active selected symbol!
     const symKey = selectedSymbol.toLowerCase();
     const tick = externalTicker[symKey];
     if (!tick || !tick.spot) return;
 
     setLiveQuote(tick);
 
-    // Only update if chartData belongs to this symbol
     if (chartData && chartData.symbol === selectedSymbol && candleSeriesRef.current && candlesRef.current.length > 0) {
       const lastCandle = candlesRef.current[candlesRef.current.length - 1];
       const spot = Number(tick.spot);
@@ -170,248 +241,118 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           low: updatedCandle.low,
           close: updatedCandle.close,
         });
-      } catch (e) {
-        // Silently catch any update errors
-      }
+      } catch (e) {}
     }
   }, [externalTicker, selectedSymbol, chartData, loading]);
 
-  // Initialize and Render Lightweight Chart
+  // 1. Create Chart Instance ONCE per symbol (never destroyed on 15s refreshes!)
   useEffect(() => {
-    if (!chartContainerRef.current || !chartData || !chartData.chartData || chartData.symbol !== selectedSymbol) {
-      return;
-    }
-
+    if (!chartContainerRef.current) return;
     const container = chartContainerRef.current;
 
-    // Safely remove any existing chart instance to prevent memory leaks and duplicate listeners
     if (chartInstanceRef.current) {
       try {
         chartInstanceRef.current.remove();
       } catch (e) {}
       chartInstanceRef.current = null;
     }
-
     container.innerHTML = '';
+    markersPluginRef.current = null;
+    customPriceLinesRef.current = [];
 
-    try {
-      const chart = createChart(container, {
-        width: container.clientWidth || 700,
-        height: 380,
-        layout: {
-          background: { type: ColorType.Solid, color: '#090d14' },
-          textColor: '#94a3b8',
-        },
-        grid: {
-          vertLines: { color: 'rgba(30, 41, 59, 0.45)', style: LineStyle.Dotted },
-          horzLines: { color: 'rgba(30, 41, 59, 0.45)', style: LineStyle.Dotted },
-        },
-        crosshair: {
-          mode: 1,
-          vertLine: { color: '#64748b', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1e293b' },
-          horzLine: { color: '#64748b', width: 1, style: LineStyle.Dashed, labelBackgroundColor: '#1e293b' },
-        },
-        rightPriceScale: {
-          borderColor: '#1e293b',
-          scaleMargins: { top: 0.12, bottom: 0.15 },
-        },
-        timeScale: {
-          borderColor: '#1e293b',
-          timeVisible: true,
-          secondsVisible: false,
-        },
-      });
+    const chart = createChart(container, {
+      width: container.clientWidth || 700,
+      height: 380,
+      layout: {
+        background: { type: ColorType.Solid, color: isLightMode ? '#ffffff' : '#090d14' },
+        textColor: isLightMode ? '#334155' : '#94a3b8',
+      },
+      grid: {
+        vertLines: { color: isLightMode ? 'rgba(148, 163, 184, 0.25)' : 'rgba(30, 41, 59, 0.45)', style: LineStyle.Dotted },
+        horzLines: { color: isLightMode ? 'rgba(148, 163, 184, 0.25)' : 'rgba(30, 41, 59, 0.45)', style: LineStyle.Dotted },
+      },
+      crosshair: {
+        mode: 1,
+        vertLine: { color: '#64748b', width: 1, style: LineStyle.Dashed, labelBackgroundColor: isLightMode ? '#334155' : '#1e293b' },
+        horzLine: { color: '#64748b', width: 1, style: LineStyle.Dashed, labelBackgroundColor: isLightMode ? '#334155' : '#1e293b' },
+      },
+      rightPriceScale: {
+        borderColor: isLightMode ? '#e2e8f0' : '#1e293b',
+        scaleMargins: { top: 0.12, bottom: 0.15 },
+      },
+      timeScale: {
+        borderColor: isLightMode ? '#e2e8f0' : '#1e293b',
+        timeVisible: true,
+        secondsVisible: false,
+      },
+    });
 
-      chartInstanceRef.current = chart;
+    chartInstanceRef.current = chart;
 
-      // Candlestick Series
-      const candleSeries = chart.addSeries(CandlestickSeries, {
-        upColor: '#10b981',
-        downColor: '#ef4444',
-        borderVisible: false,
-        wickUpColor: '#10b981',
-        wickDownColor: '#ef4444',
-      });
-      candleSeriesRef.current = candleSeries;
+    const candleSeries = chart.addSeries(CandlestickSeries, {
+      upColor: '#10b981',
+      downColor: '#ef4444',
+      borderVisible: false,
+      wickUpColor: '#10b981',
+      wickDownColor: '#ef4444',
+    });
+    candleSeriesRef.current = candleSeries;
 
-      const rawCandles = (chartData.chartData.candles || []).map((c: any) => ({
-        time: c.time as Time,
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-      }));
+    ema8SeriesRef.current = chart.addSeries(LineSeries, {
+      color: '#3b82f6',
+      lineWidth: 2,
+      priceLineVisible: false,
+      title: '8 EMA',
+    });
+    ema20SeriesRef.current = chart.addSeries(LineSeries, {
+      color: '#f97316',
+      lineWidth: 2,
+      priceLineVisible: false,
+      title: '20 EMA',
+    });
 
-      const cleanCandles = sanitizeSeriesData(rawCandles);
-      if (cleanCandles.length > 0) {
-        candleSeries.setData(cleanCandles);
+    cprPivotSeriesRef.current = chart.addSeries(LineSeries, { color: '#0ea5e9', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'Pivot' });
+    cprTcSeriesRef.current = chart.addSeries(LineSeries, { color: '#38bdf8', lineStyle: LineStyle.Dotted, lineWidth: 1, priceLineVisible: false, title: 'TC' });
+    cprBcSeriesRef.current = chart.addSeries(LineSeries, { color: '#38bdf8', lineStyle: LineStyle.Dotted, lineWidth: 1, priceLineVisible: false, title: 'BC' });
+
+    r1SeriesRef.current = chart.addSeries(LineSeries, { color: '#22c55e', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'R1' });
+    r2SeriesRef.current = chart.addSeries(LineSeries, { color: '#16a34a', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'R2' });
+    s1SeriesRef.current = chart.addSeries(LineSeries, { color: '#ef4444', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'S1' });
+    s2SeriesRef.current = chart.addSeries(LineSeries, { color: '#dc2626', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'S2' });
+
+    pdhSeriesRef.current = chart.addSeries(LineSeries, { color: '#eab308', lineStyle: LineStyle.Dashed, lineWidth: 1, priceLineVisible: false, title: 'PDH' });
+    pdlSeriesRef.current = chart.addSeries(LineSeries, { color: '#a855f7', lineStyle: LineStyle.Dashed, lineWidth: 1, priceLineVisible: false, title: 'PDL' });
+
+    // Crosshair move handler
+    chart.subscribeCrosshairMove((param) => {
+      if (!param.time || !param.seriesData) {
+        setHoverInfo(null);
+        return;
       }
-
-      // 8 EMA
-      const ema8Series = chart.addSeries(LineSeries, {
-        color: '#3b82f6',
-        lineWidth: 2,
-        priceLineVisible: false,
-        title: '8 EMA',
-      });
-      ema8SeriesRef.current = ema8Series;
-      if (showEMA && chartData.chartData.ema8) {
-        const cleanEma8 = sanitizeSeriesData(chartData.chartData.ema8.map((d: any) => ({ time: d.time as Time, value: d.value })));
-        if (cleanEma8.length > 0) ema8Series.setData(cleanEma8);
-      }
-
-      // 20 EMA
-      const ema20Series = chart.addSeries(LineSeries, {
-        color: '#f97316',
-        lineWidth: 2,
-        priceLineVisible: false,
-        title: '20 EMA',
-      });
-      ema20SeriesRef.current = ema20Series;
-      if (showEMA && chartData.chartData.ema20) {
-        const cleanEma20 = sanitizeSeriesData(chartData.chartData.ema20.map((d: any) => ({ time: d.time as Time, value: d.value })));
-        if (cleanEma20.length > 0) ema20Series.setData(cleanEma20);
-      }
-
-      // CPR Levels
-      const levels = chartData.chartData.levels;
-      const cprPivotSeries = chart.addSeries(LineSeries, {
-        color: '#0284c7',
-        lineStyle: LineStyle.Dotted,
-        lineWidth: 2,
-        priceLineVisible: false,
-        title: 'Pivot',
-      });
-      cprPivotSeriesRef.current = cprPivotSeries;
-
-      const cprTcSeries = chart.addSeries(LineSeries, {
-        color: '#38bdf8',
-        lineStyle: LineStyle.Dotted,
-        lineWidth: 2,
-        priceLineVisible: false,
-        title: 'TC',
-      });
-      cprTcSeriesRef.current = cprTcSeries;
-
-      const cprBcSeries = chart.addSeries(LineSeries, {
-        color: '#38bdf8',
-        lineStyle: LineStyle.Dotted,
-        lineWidth: 2,
-        priceLineVisible: false,
-        title: 'BC',
-      });
-      cprBcSeriesRef.current = cprBcSeries;
-
-      if (showCPR && levels) {
-        if (levels.pivot) {
-          const cleanP = sanitizeSeriesData(levels.pivot.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (cleanP.length > 0) cprPivotSeries.setData(cleanP);
-        }
-        if (levels.tc) {
-          const cleanTc = sanitizeSeriesData(levels.tc.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (cleanTc.length > 0) cprTcSeries.setData(cleanTc);
-        }
-        if (levels.bc) {
-          const cleanBc = sanitizeSeriesData(levels.bc.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (cleanBc.length > 0) cprBcSeries.setData(cleanBc);
-        }
-      }
-
-      // Floor Pivots
-      const r1Series = chart.addSeries(LineSeries, { color: '#22c55e', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'R1' });
-      const r2Series = chart.addSeries(LineSeries, { color: '#16a34a', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'R2' });
-      const s1Series = chart.addSeries(LineSeries, { color: '#ef4444', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'S1' });
-      const s2Series = chart.addSeries(LineSeries, { color: '#dc2626', lineStyle: LineStyle.Dotted, lineWidth: 2, priceLineVisible: false, title: 'S2' });
-      r1SeriesRef.current = r1Series;
-      r2SeriesRef.current = r2Series;
-      s1SeriesRef.current = s1Series;
-      s2SeriesRef.current = s2Series;
-
-      if (showPivots && levels) {
-        if (levels.r1) {
-          const clean = sanitizeSeriesData(levels.r1.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (clean.length > 0) r1Series.setData(clean);
-        }
-        if (levels.r2) {
-          const clean = sanitizeSeriesData(levels.r2.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (clean.length > 0) r2Series.setData(clean);
-        }
-        if (levels.s1) {
-          const clean = sanitizeSeriesData(levels.s1.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (clean.length > 0) s1Series.setData(clean);
-        }
-        if (levels.s2) {
-          const clean = sanitizeSeriesData(levels.s2.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (clean.length > 0) s2Series.setData(clean);
-        }
-      }
-
-      // PDH & PDL
-      const pdhSeries = chart.addSeries(LineSeries, { color: '#eab308', lineStyle: LineStyle.Dashed, lineWidth: 1, priceLineVisible: false, title: 'PDH' });
-      const pdlSeries = chart.addSeries(LineSeries, { color: '#a855f7', lineStyle: LineStyle.Dashed, lineWidth: 1, priceLineVisible: false, title: 'PDL' });
-      pdhSeriesRef.current = pdhSeries;
-      pdlSeriesRef.current = pdlSeries;
-
-      if (showPDHL && levels) {
-        if (levels.pdh) {
-          const clean = sanitizeSeriesData(levels.pdh.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (clean.length > 0) pdhSeries.setData(clean);
-        }
-        if (levels.pdl) {
-          const clean = sanitizeSeriesData(levels.pdl.map((d: any) => ({ time: d.time as Time, value: d.value })));
-          if (clean.length > 0) pdlSeries.setData(clean);
-        }
-      }
-
-      // Chart Markers
-      if (showMarkers && chartData.chartData.markers && chartData.chartData.markers.length > 0) {
-        try {
-          const markers = chartData.chartData.markers.map((m: any) => ({
-            time: m.time as Time,
-            position: m.position,
-            color: m.color,
-            shape: m.shape,
-            text: m.text,
-          }));
-          markersPluginRef.current = createSeriesMarkers(candleSeries, markers);
-        } catch (e) {}
-      }
-
-      // Crosshair move handler
-      chart.subscribeCrosshairMove((param) => {
-        if (!param.time || !param.seriesData) {
-          setHoverInfo(null);
-          return;
-        }
-        try {
-          const candle = param.seriesData.get(candleSeries) as any;
-          if (candle) {
-            const dateObj = new Date((param.time as number) * 1000);
-            setHoverInfo({
-              time: dateObj.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-              open: candle.open,
-              high: candle.high,
-              low: candle.low,
-              close: candle.close,
-            });
-          }
-        } catch (e) {}
-      });
-
-      if (cleanCandles.length > 0) {
-        if (cleanCandles.length > 85) {
-          chart.timeScale().setVisibleLogicalRange({
-            from: cleanCandles.length - 85,
-            to: cleanCandles.length + 2,
+      try {
+        const candle = param.seriesData.get(candleSeries) as any;
+        if (candle) {
+          const dateObj = new Date((param.time as number) * 1000);
+          setHoverInfo({
+            time: dateObj.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+            open: candle.open,
+            high: candle.high,
+            low: candle.low,
+            close: candle.close,
           });
-        } else {
-          chart.timeScale().fitContent();
         }
+      } catch (e) {}
+    });
+
+    // Click handler for Support / Resistance drawing tool
+    chart.subscribeClick((param) => {
+      if (drawModeRef.current === 'none' || !param.point || !candleSeriesRef.current) return;
+      const clickedPrice = candleSeriesRef.current.coordinateToPrice(param.point.y);
+      if (clickedPrice !== null && !isNaN(clickedPrice) && clickedPrice > 0) {
+        addCustomSRLevel(drawModeRef.current, Number(clickedPrice));
+        setDrawMode('none');
       }
-    } catch (err: any) {
-      console.error('[LiveMarketChart] Render error:', err);
-      setChartError(err.message || 'Error rendering chart');
-    }
+    });
 
     const handleResize = () => {
       if (chartContainerRef.current && chartInstanceRef.current) {
@@ -431,35 +372,207 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
         chartInstanceRef.current = null;
       }
     };
+  }, [selectedSymbol]);
+
+  // 2. Apply Day/Light vs Dark Theme dynamically without resetting zoom
+  useEffect(() => {
+    if (!chartInstanceRef.current) return;
+    try {
+      chartInstanceRef.current.applyOptions({
+        layout: {
+          background: { type: ColorType.Solid, color: isLightMode ? '#ffffff' : '#090d14' },
+          textColor: isLightMode ? '#334155' : '#94a3b8',
+        },
+        grid: {
+          vertLines: { color: isLightMode ? 'rgba(148, 163, 184, 0.25)' : 'rgba(30, 41, 59, 0.45)', style: LineStyle.Dotted },
+          horzLines: { color: isLightMode ? 'rgba(148, 163, 184, 0.25)' : 'rgba(30, 41, 59, 0.45)', style: LineStyle.Dotted },
+        },
+        crosshair: {
+          vertLine: { labelBackgroundColor: isLightMode ? '#334155' : '#1e293b' },
+          horzLine: { labelBackgroundColor: isLightMode ? '#334155' : '#1e293b' },
+        },
+        rightPriceScale: { borderColor: isLightMode ? '#e2e8f0' : '#1e293b' },
+        timeScale: { borderColor: isLightMode ? '#e2e8f0' : '#1e293b' },
+      });
+    } catch (e) {}
+  }, [isLightMode]);
+
+  // 3. Update Series Data In-Place (preserves user zoom & pan across 15s refreshes!)
+  useEffect(() => {
+    const chart = chartInstanceRef.current;
+    const candleSeries = candleSeriesRef.current;
+    if (!chart || !candleSeries || !chartData || !chartData.chartData || chartData.symbol !== selectedSymbol) {
+      return;
+    }
+
+    try {
+      // Save user's current zoom/scroll range before updating data
+      const prevLogicalRange = hasSetInitialZoomRef.current === selectedSymbol
+        ? chart.timeScale().getVisibleLogicalRange()
+        : null;
+
+      const rawCandles = (chartData.chartData.candles || []).map((c: any) => ({
+        time: c.time as Time,
+        open: c.open,
+        high: c.high,
+        low: c.low,
+        close: c.close,
+      }));
+      const cleanCandles = sanitizeSeriesData(rawCandles);
+      if (cleanCandles.length > 0) {
+        candleSeries.setData(cleanCandles);
+      }
+
+      // EMAs
+      if (ema8SeriesRef.current) {
+        ema8SeriesRef.current.setData(
+          showEMA && chartData.chartData.ema8
+            ? sanitizeSeriesData(chartData.chartData.ema8.map((d: any) => ({ time: d.time as Time, value: d.value })))
+            : []
+        );
+      }
+      if (ema20SeriesRef.current) {
+        ema20SeriesRef.current.setData(
+          showEMA && chartData.chartData.ema20
+            ? sanitizeSeriesData(chartData.chartData.ema20.map((d: any) => ({ time: d.time as Time, value: d.value })))
+            : []
+        );
+      }
+
+      // CPR
+      const levels = chartData.chartData.levels;
+      const setLine = (ref: React.RefObject<ISeriesApi<'Line'> | null>, enabled: boolean, pts?: any[]) => {
+        if (!ref.current) return;
+        ref.current.setData(
+          enabled && pts
+            ? sanitizeSeriesData(pts.map((d: any) => (d.value !== undefined ? { time: d.time as Time, value: d.value } : { time: d.time as Time })))
+            : []
+        );
+      };
+
+      setLine(cprPivotSeriesRef, showCPR, levels?.pivot);
+      setLine(cprTcSeriesRef, showCPR, levels?.tc);
+      setLine(cprBcSeriesRef, showCPR, levels?.bc);
+      setLine(r1SeriesRef, showPivots, levels?.r1);
+      setLine(r2SeriesRef, showPivots, levels?.r2);
+      setLine(s1SeriesRef, showPivots, levels?.s1);
+      setLine(s2SeriesRef, showPivots, levels?.s2);
+      setLine(pdhSeriesRef, showPDHL, levels?.pdh);
+      setLine(pdlSeriesRef, showPDHL, levels?.pdl);
+
+      // Markers
+      if (markersPluginRef.current) {
+        try {
+          markersPluginRef.current.setMarkers([]);
+        } catch (e) {}
+      }
+      if (showMarkers && chartData.chartData.markers && chartData.chartData.markers.length > 0) {
+        try {
+          const markers = chartData.chartData.markers.map((m: any) => ({
+            time: m.time as Time,
+            position: m.position,
+            color: m.color,
+            shape: m.shape,
+            text: m.text,
+          }));
+          if (!markersPluginRef.current) {
+            markersPluginRef.current = createSeriesMarkers(candleSeries, markers);
+          } else {
+            markersPluginRef.current.setMarkers(markers);
+          }
+        } catch (e) {}
+      }
+
+      // Set initial zoom ONCE per symbol, otherwise restore user's zoom/pan!
+      if (hasSetInitialZoomRef.current !== selectedSymbol && cleanCandles.length > 0) {
+        hasSetInitialZoomRef.current = selectedSymbol;
+        if (cleanCandles.length > 85) {
+          chart.timeScale().setVisibleLogicalRange({
+            from: cleanCandles.length - 85,
+            to: cleanCandles.length + 2,
+          });
+        } else {
+          chart.timeScale().fitContent();
+        }
+      } else if (prevLogicalRange) {
+        chart.timeScale().setVisibleLogicalRange(prevLogicalRange);
+      }
+    } catch (err: any) {
+      console.error('[LiveMarketChart] Update error:', err);
+      setChartError(err.message || 'Error updating chart');
+    }
   }, [chartData, selectedSymbol, showEMA, showCPR, showPivots, showPDHL, showMarkers]);
+
+  // 4. Render Custom Support & Resistance Price Lines
+  useEffect(() => {
+    const candleSeries = candleSeriesRef.current;
+    if (!candleSeries) return;
+
+    // Remove previous custom price lines
+    for (const pl of customPriceLinesRef.current) {
+      try {
+        candleSeries.removePriceLine(pl);
+      } catch (e) {}
+    }
+    customPriceLinesRef.current = [];
+
+    const symbolLevels = customSRLevels.filter((l) => l.symbol === selectedSymbol);
+    for (const lvl of symbolLevels) {
+      try {
+        const line = candleSeries.createPriceLine({
+          price: lvl.price,
+          color: lvl.type === 'SUPPORT' ? '#10b981' : '#f43f5e',
+          lineWidth: 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          title: lvl.type === 'SUPPORT' ? 'SUP' : 'RES',
+        });
+        customPriceLinesRef.current.push(line);
+      } catch (e) {}
+    }
+  }, [customSRLevels, selectedSymbol, chartData]);
 
   const spot = liveQuote?.spot || 0;
   const change = liveQuote?.change || 0;
   const points = liveQuote?.points || 0;
   const isUp = change >= 0;
+  const symbolSRLevels = customSRLevels.filter((l) => l.symbol === selectedSymbol);
 
   return (
-    <div className="bg-[#090d14] border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col justify-between relative overflow-hidden">
+    <div
+      className={`rounded-2xl p-5 shadow-xl flex flex-col justify-between relative overflow-hidden border transition-colors ${
+        isLightMode
+          ? 'bg-white border-slate-200 text-slate-900'
+          : 'bg-[#090d14] border-slate-800 text-white'
+      }`}
+    >
       {/* Top Header & Indicator Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80 mb-2">
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 pb-3 border-b mb-2 ${
+          isLightMode ? 'border-slate-200' : 'border-slate-800/80'
+        }`}
+      >
         {/* Left: Index Selector & Live Price */}
         <div className="flex items-center space-x-3">
-          {/* Index Selector Pills */}
-          <div className="flex items-center space-x-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+          <div
+            className={`flex items-center space-x-1 p-1 rounded-xl border ${
+              isLightMode ? 'bg-slate-100 border-slate-200' : 'bg-slate-900/90 border-slate-800'
+            }`}
+          >
             {['NIFTY', 'BANKNIFTY', 'FINNIFTY'].map((sym) => {
               const isSelected = selectedSymbol === sym;
               return (
                 <button
                   key={sym}
                   onClick={() => {
-                    if (selectedSymbol !== sym) {
-                      setSelectedSymbol(sym);
-                    }
+                    if (selectedSymbol !== sym) setSelectedSymbol(sym);
                   }}
                   className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-emerald-500 text-slate-950 shadow-xs'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                      : isLightMode
+                        ? 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
                   }`}
                 >
                   {sym}
@@ -468,30 +581,30 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
             })}
           </div>
 
-          {/* Live Spot Price Display */}
           <div className="flex items-baseline space-x-2">
-            <span className="text-lg font-bold text-white font-mono transition-colors duration-200">
+            <span className={`text-lg font-bold font-mono ${isLightMode ? 'text-slate-900' : 'text-white'}`}>
               ₹{spot.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
-            <span className={`text-xs font-bold flex items-center space-x-0.5 ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+            <span className={`text-xs font-bold flex items-center space-x-0.5 ${isUp ? 'text-emerald-500' : 'text-rose-500'}`}>
               {isUp ? <TrendingUp className="w-3 h-3 inline" /> : <TrendingDown className="w-3 h-3 inline" />}
               <span>{isUp ? '+' : ''}{points.toFixed(2)} ({isUp ? '+' : ''}{change.toFixed(2)}%)</span>
             </span>
           </div>
 
-          {/* Live Stream Pulse Badge */}
-          <div className="hidden sm:flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <div className="hidden sm:flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] font-bold">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>LIVE TICKS</span>
           </div>
         </div>
 
-        {/* Right: Overlays Toggles */}
-        <div className="flex items-center space-x-1.5">
+        {/* Right: Overlays & Theme Toggles */}
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             onClick={() => setShowEMA(!showEMA)}
             className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showEMA ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' : 'bg-slate-800 text-slate-400'
+              showEMA
+                ? 'bg-blue-500/20 text-blue-500 border border-blue-500/30'
+                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
             }`}
           >
             EMA 8/20
@@ -499,7 +612,9 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           <button
             onClick={() => setShowCPR(!showCPR)}
             className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showCPR ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' : 'bg-slate-800 text-slate-400'
+              showCPR
+                ? 'bg-sky-500/20 text-sky-500 border border-sky-500/30'
+                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
             }`}
           >
             CPR
@@ -507,7 +622,9 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           <button
             onClick={() => setShowPivots(!showPivots)}
             className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showPivots ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-slate-800 text-slate-400'
+              showPivots
+                ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/30'
+                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
             }`}
           >
             R1/S1
@@ -515,7 +632,9 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           <button
             onClick={() => setShowPDHL(!showPDHL)}
             className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showPDHL ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' : 'bg-slate-800 text-slate-400'
+              showPDHL
+                ? 'bg-purple-500/20 text-purple-500 border border-purple-500/30'
+                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
             }`}
           >
             PDH/PDL
@@ -523,14 +642,33 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           <button
             onClick={() => setShowMarkers(!showMarkers)}
             className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showMarkers ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' : 'bg-slate-800 text-slate-400'
+              showMarkers
+                ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30'
+                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
             }`}
           >
             Signals
           </button>
+
+          {/* Day Light / Dark Mode Toggle */}
+          <button
+            onClick={() => setIsLightMode(!isLightMode)}
+            className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center space-x-1 border transition-colors cursor-pointer ${
+              isLightMode
+                ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
+                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+            }`}
+            title={isLightMode ? 'Switch to Dark Mode' : 'Switch to Day Light Mode'}
+          >
+            {isLightMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+            <span>{isLightMode ? 'Dark' : 'Light'}</span>
+          </button>
+
           <button
             onClick={() => fetchLiveChart(selectedSymbol, false)}
-            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            className={`p-1 rounded transition-colors cursor-pointer ${
+              isLightMode ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            }`}
             title="Refresh Candles"
           >
             <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -538,33 +676,143 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
         </div>
       </div>
 
+      {/* Support & Resistance Drawing Toolbar */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b text-[11px] ${
+          isLightMode ? 'border-slate-100' : 'border-slate-800/60'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={`text-[10px] font-bold uppercase tracking-wider mr-1 ${isLightMode ? 'text-slate-400' : 'text-slate-500'}`}>
+            S/R Tools:
+          </span>
+          <button
+            onClick={() => setDrawMode(drawMode === 'SUPPORT' ? 'none' : 'SUPPORT')}
+            className={`px-2.5 py-1 rounded-md font-bold flex items-center space-x-1 border transition-all cursor-pointer ${
+              drawMode === 'SUPPORT'
+                ? 'bg-emerald-600 text-white border-emerald-500 animate-pulse'
+                : isLightMode
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+            }`}
+          >
+            <Minus className="w-3 h-3" />
+            <span>{drawMode === 'SUPPORT' ? 'Click Chart for Support...' : '+ Draw Support'}</span>
+          </button>
+          <button
+            onClick={() => setDrawMode(drawMode === 'RESISTANCE' ? 'none' : 'RESISTANCE')}
+            className={`px-2.5 py-1 rounded-md font-bold flex items-center space-x-1 border transition-all cursor-pointer ${
+              drawMode === 'RESISTANCE'
+                ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
+                : isLightMode
+                  ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                  : 'bg-rose-500/10 text-rose-400 border-rose-500/30 hover:bg-rose-500/20'
+            }`}
+          >
+            <Minus className="w-3 h-3" />
+            <span>{drawMode === 'RESISTANCE' ? 'Click Chart for Resistance...' : '+ Draw Resistance'}</span>
+          </button>
+
+          {/* Manual Price Input */}
+          <div className="flex items-center space-x-1 ml-1">
+            <input
+              type="number"
+              step="0.5"
+              value={manualSRInput}
+              onChange={(e) => setManualSRInput(e.target.value)}
+              placeholder="Price..."
+              className={`w-24 px-2 py-0.5 rounded-md border font-mono text-[11px] ${
+                isLightMode
+                  ? 'bg-slate-50 border-slate-300 text-slate-900'
+                  : 'bg-slate-900 border-slate-700 text-white'
+              }`}
+            />
+            <button
+              onClick={() => {
+                const p = parseFloat(manualSRInput);
+                if (p > 0) {
+                  addCustomSRLevel(p <= spot ? 'SUPPORT' : 'RESISTANCE', p);
+                  setManualSRInput('');
+                }
+              }}
+              className={`px-2 py-0.5 rounded-md font-bold flex items-center space-x-0.5 border cursor-pointer ${
+                isLightMode
+                  ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+                  : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
+              }`}
+              title="Add Support (below spot) or Resistance (above spot)"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Add</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Active Drawn Levels Chips */}
+        {symbolSRLevels.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            {symbolSRLevels.map((lvl) => (
+              <span
+                key={lvl.id}
+                className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                  lvl.type === 'SUPPORT'
+                    ? isLightMode
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                    : isLightMode
+                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                      : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                }`}
+              >
+                <span>{lvl.type === 'SUPPORT' ? 'S' : 'R'}: {lvl.price}</span>
+                <button
+                  onClick={() => removeCustomSRLevel(lvl.id)}
+                  className="hover:opacity-70 cursor-pointer ml-0.5"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <button
+              onClick={clearSymbolSRLevels}
+              className={`p-1 rounded text-[10px] flex items-center space-x-0.5 cursor-pointer ${
+                isLightMode ? 'text-slate-500 hover:text-rose-600' : 'text-slate-400 hover:text-rose-400'
+              }`}
+              title="Clear all drawn S/R lines"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+      </div>
+
       {/* Subheader: Hover OHLC details or Error notice */}
-      <div className="flex items-center justify-between text-[11px] text-slate-400 mb-2 font-mono h-5">
+      <div className={`flex items-center justify-between text-[11px] mb-2 font-mono h-5 ${isLightMode ? 'text-slate-600' : 'text-slate-400'}`}>
         {chartError ? (
-          <div className="flex items-center space-x-1.5 text-rose-400 text-xs">
+          <div className="flex items-center space-x-1.5 text-rose-500 text-xs">
             <AlertCircle className="w-3.5 h-3.5" />
             <span>{chartError}</span>
           </div>
         ) : hoverInfo ? (
           <div className="flex items-center space-x-3">
-            <span className="text-slate-300 font-semibold">{hoverInfo.time}</span>
-            <span>O: <b className="text-slate-200">{hoverInfo.open}</b></span>
-            <span>H: <b className="text-emerald-400">{hoverInfo.high}</b></span>
-            <span>L: <b className="text-rose-400">{hoverInfo.low}</b></span>
-            <span>C: <b className="text-slate-200">{hoverInfo.close}</b></span>
+            <span className={`font-semibold ${isLightMode ? 'text-slate-800' : 'text-slate-300'}`}>{hoverInfo.time}</span>
+            <span>O: <b className={isLightMode ? 'text-slate-900' : 'text-slate-200'}>{hoverInfo.open}</b></span>
+            <span>H: <b className="text-emerald-500">{hoverInfo.high}</b></span>
+            <span>L: <b className="text-rose-500">{hoverInfo.low}</b></span>
+            <span>C: <b className={isLightMode ? 'text-slate-900' : 'text-slate-200'}>{hoverInfo.close}</b></span>
           </div>
         ) : (
           <div className="text-[10px] text-slate-500">
-            {selectedSymbol} 5m Real-Time Candles • Hover crosshair for OHLC details
+            {selectedSymbol} 5m Real-Time Candles • Zoom & pan stay locked across live updates
           </div>
         )}
 
         {chartData?.levels?.cpr && !chartError && (
           <div className="hidden md:flex items-center space-x-2 text-[10px]">
-            <span className="text-sky-400 font-semibold">CPR:</span>
+            <span className="text-sky-500 font-semibold">CPR:</span>
             <span>TC {chartData.levels.cpr.tc}</span>
             <span>•</span>
-            <span className="text-sky-300 font-bold">P {chartData.levels.cpr.pivot}</span>
+            <span className="text-sky-500 font-bold">P {chartData.levels.cpr.pivot}</span>
             <span>•</span>
             <span>BC {chartData.levels.cpr.bc}</span>
           </div>
@@ -572,10 +820,18 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
       </div>
 
       {/* Lightweight Charts Canvas */}
-      <div className="relative w-full h-[380px] rounded-xl overflow-hidden bg-slate-950/40">
+      <div
+        className={`relative w-full h-[380px] rounded-xl overflow-hidden ${
+          drawMode !== 'none' ? 'cursor-crosshair ring-2 ring-emerald-500/50' : ''
+        } ${isLightMode ? 'bg-white border border-slate-200' : 'bg-slate-950/40'}`}
+      >
         {loading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/60 backdrop-blur-2xs z-20">
-            <div className="flex items-center space-x-2 text-emerald-400 text-xs font-semibold">
+          <div
+            className={`absolute inset-0 flex items-center justify-center backdrop-blur-2xs z-20 ${
+              isLightMode ? 'bg-white/70' : 'bg-slate-950/60'
+            }`}
+          >
+            <div className="flex items-center space-x-2 text-emerald-500 text-xs font-semibold">
               <RotateCcw className="w-4 h-4 animate-spin" />
               <span>Streaming {selectedSymbol} live candles...</span>
             </div>
