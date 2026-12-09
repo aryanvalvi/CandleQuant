@@ -12,6 +12,7 @@ router.put('/execution-mode', protect, dashboardController.setExecutionMode);
 router.post('/emergency-exit', protect, dashboardController.emergencyExitPosition);
 router.post('/adjust-sl', protect, dashboardController.adjustStopLoss);
 router.post('/update-order', protect, dashboardController.adjustStopLoss);
+router.post('/sync-positions', protect, dashboardController.syncPositions);
 
 module.exports = router;
 

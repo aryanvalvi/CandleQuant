@@ -97,6 +97,10 @@ const tradeSchema = new mongoose.Schema({
         enum: ['INTRADAY', 'CARRYFORWARD'],
         default: 'INTRADAY',
     },
+    autoExitEnabled: {
+        type: Boolean,
+        default: true,
+    },
     tradingsymbol: {
         type: String,
     },

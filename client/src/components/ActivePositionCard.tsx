@@ -258,13 +258,35 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
             <Activity className="w-3.5 h-3.5 animate-spin text-emerald-600" style={{ animationDuration: '3s' }} />
             <span>Scanning 5m Candles Live</span>
           </div>
-          <button
-            onClick={() => onRefresh && onRefresh()}
-            className="text-slate-500 hover:text-slate-800 flex items-center space-x-1 font-semibold transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3 h-3" />
-            <span>Refresh Feed</span>
-          </button>
+          <div className="flex items-center space-x-2">
+            <button
+              onClick={async () => {
+                setLoading(true);
+                try {
+                  const res = await api.syncBrokerPositions();
+                  setStatusMessage(res.message);
+                  if (onRefresh) onRefresh();
+                } catch (err: any) {
+                  alert(err.message || 'Sync failed');
+                } finally {
+                  setLoading(false);
+                }
+              }}
+              disabled={loading}
+              className="text-emerald-700 hover:text-emerald-900 flex items-center space-x-1 font-bold transition-colors cursor-pointer"
+              title="Import open positions placed directly in Angel One"
+            >
+              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+              <span>Sync Angel One</span>
+            </button>
+            <span className="text-slate-300">|</span>
+            <button
+              onClick={() => onRefresh && onRefresh()}
+              className="text-slate-500 hover:text-slate-800 flex items-center space-x-1 font-semibold transition-colors cursor-pointer"
+            >
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -399,13 +421,52 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
         })()}
       </div>
 
-      {/* Trailing Stop & Action Buttons */}
+      {/* Trailing Stop & Auto SL/Target Toggle */}
       <div className="mt-4 pt-3 border-t border-slate-100">
-        <div className="flex items-center justify-between text-xs text-slate-500 mb-4 font-medium">
+        <div className="flex items-center justify-between text-xs text-slate-500 mb-2 font-medium">
           <span>Trailing 8 EMA</span>
           <span className="font-mono font-bold text-slate-800">
             Locked @ ₹{position.trailingEmaLock.toFixed(2)}
           </span>
+        </div>
+        <div className="flex items-center justify-between text-xs text-slate-500 mb-4 font-medium">
+          <span>Auto Target / SL Exit</span>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={async () => {
+              const nextVal = !(position.autoExitEnabled !== false);
+              setLoading(true);
+              try {
+                const res = await api.updateActiveOrder({ autoExitEnabled: nextVal });
+                setStatusMessage(res.message);
+                if (onRefresh) onRefresh();
+              } catch (err: any) {
+                alert(err.message || 'Failed to toggle Auto Exit');
+              } finally {
+                setLoading(false);
+              }
+            }}
+            className="flex items-center space-x-2 cursor-pointer"
+            title="Toggle automatic Target / SL / Trailing exit on this position"
+          >
+            <span className={`text-[10px] font-bold uppercase ${
+              position.autoExitEnabled !== false ? 'text-emerald-600' : 'text-slate-400'
+            }`}>
+              {position.autoExitEnabled !== false ? 'ON' : 'OFF (Manual)'}
+            </span>
+            <span
+              className={`relative inline-flex h-4 w-7 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ${
+                position.autoExitEnabled !== false ? 'bg-emerald-500' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`inline-block h-3 w-3 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                  position.autoExitEnabled !== false ? 'translate-x-3' : 'translate-x-0'
+                }`}
+              />
+            </span>
+          </button>
         </div>
 
         {statusMessage && (

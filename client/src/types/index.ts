@@ -87,6 +87,7 @@ export interface ActivePosition {
   stopLoss: number;
   trailingEmaLock: number;
   productType?: 'INTRADAY' | 'CARRYFORWARD';
+  autoExitEnabled?: boolean;
   status: string;
 }
 

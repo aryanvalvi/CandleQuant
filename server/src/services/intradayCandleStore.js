@@ -86,13 +86,9 @@ class IntradayCandleStore {
             return this.candlesBySymbol[sym];
         }
 
-        // Stop hammering REST if we already tried seeding 3 times today (WebSocket ticks will build candles live)
-        if ((this.seedFailedCount[sym] || 0) >= 3 && this.dateBySymbol[sym] === todayStr) {
-            return this.candlesBySymbol[sym] || [];
-        }
-
-        // Cooldown 60s after a failed seed so we don't spam Angel One REST
-        if (this.lastFailedSeed[sym] && (Date.now() - this.lastFailedSeed[sym] < 60000)) {
+        // Cooldown: 60s for first 3 failures, then 120s so it still recovers automatically if startup hit 403
+        const cooldownMs = (this.seedFailedCount[sym] || 0) >= 3 ? 120000 : 60000;
+        if (this.lastFailedSeed[sym] && (Date.now() - this.lastFailedSeed[sym] < cooldownMs)) {
             return this.candlesBySymbol[sym] || [];
         }
 
@@ -122,7 +118,8 @@ class IntradayCandleStore {
                 );
 
                 if (Array.isArray(rawCandles) && rawCandles.length > 0) {
-                    // Merge historical candles with any newer WebSocket-built candles
+                    // Merge official historical candles with the currently-forming WebSocket candle
+                    const currentBucketIso = this.get5mBucketIso(Date.now()).isoTime;
                     const map = new Map();
                     for (const c of rawCandles) {
                         map.set(c.time, { ...c });
@@ -130,8 +127,8 @@ class IntradayCandleStore {
                     for (const wc of (this.candlesBySymbol[sym] || [])) {
                         if (!map.has(wc.time)) {
                             map.set(wc.time, wc);
-                        } else {
-                            // Keep latest live high/low/close if WebSocket already ticked this bucket
+                        } else if (wc.time === currentBucketIso) {
+                            // Only merge live WebSocket high/low/close into the currently forming candle
                             const existing = map.get(wc.time);
                             existing.high = Math.max(existing.high, wc.high);
                             existing.low = Math.min(existing.low, wc.low);

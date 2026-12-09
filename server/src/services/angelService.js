@@ -749,6 +749,30 @@ class AngelService {
     }
 
     /**
+     * Fetch current day / net positions from Angel One SmartAPI
+     */
+    async getPositions() {
+        try {
+            const isAuth = await this.ensureAuthenticated();
+            if (!isAuth) return [];
+
+            await this.throttle();
+            const response = await axios.get(
+                `${SMARTAPI_BASE_URL}/rest/secure/angelbroking/order/v1/getPosition`,
+                { headers: this.getAuthHeaders() }
+            );
+
+            if (response.data && response.data.status && Array.isArray(response.data.data)) {
+                return response.data.data;
+            }
+            return [];
+        } catch (e) {
+            console.error('[AngelService] getPositions error:', e.message);
+            return [];
+        }
+    }
+
+    /**
      * Fetch user profile from Angel One SmartAPI
      */
     async getUserProfile() {

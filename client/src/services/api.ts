@@ -111,10 +111,16 @@ export const api = {
     newTarget?: number;
     newTrailingEma?: number;
     newProductType?: 'INTRADAY' | 'CARRYFORWARD';
+    autoExitEnabled?: boolean;
   }) =>
     request<{ success: boolean; message: string }>('/dashboard/update-order', {
       method: 'POST',
       body: JSON.stringify(updates),
+    }),
+
+  syncBrokerPositions: () =>
+    request<{ success: boolean; message: string; synced: number; closed: number }>('/dashboard/sync-positions', {
+      method: 'POST',
     }),
 
   // Risk Management

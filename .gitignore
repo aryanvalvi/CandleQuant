@@ -16,6 +16,9 @@ error.log
 # Proprietary Trading Strategies (excluded from repo)
 server/src/strategies/
 
+# Separate StoreFront repo (if cloned locally)
+StoreFront/
+
 # Build outputs & IDE
 dist/
 client/dist/

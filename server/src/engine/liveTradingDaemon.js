@@ -207,23 +207,26 @@ class LiveTradingDaemon {
             let exitPrice = null;
             let exitReason = null;
 
-            // 1. Target Hit
-            if (ltp >= target) {
-                newStatus = 'Target Hit';
-                exitPrice = target;
-                exitReason = `🎯 Target reached at ₹${ltp.toFixed(2)}`;
-            }
-            // 2. Stop Loss Hit
-            else if (ltp <= stopLoss) {
-                newStatus = 'SL Hit';
-                exitPrice = stopLoss;
-                exitReason = `🛑 Stop loss hit at ₹${ltp.toFixed(2)}`;
-            }
-            // 3. Trailing Stop Hit
-            else if (ltp <= trailingEma && trailingEma > stopLoss) {
-                newStatus = 'Trailed Exit';
-                exitPrice = trailingEma;
-                exitReason = `🔄 Trailing Stop triggered at ₹${ltp.toFixed(2)}`;
+            // Only evaluate auto Target / SL / Trailing exits if autoExitEnabled is true
+            if (activeTrade.autoExitEnabled !== false) {
+                // 1. Target Hit
+                if (ltp >= target) {
+                    newStatus = 'Target Hit';
+                    exitPrice = target;
+                    exitReason = `🎯 Target reached at ₹${ltp.toFixed(2)}`;
+                }
+                // 2. Stop Loss Hit
+                else if (ltp <= stopLoss) {
+                    newStatus = 'SL Hit';
+                    exitPrice = stopLoss;
+                    exitReason = `🛑 Stop loss hit at ₹${ltp.toFixed(2)}`;
+                }
+                // 3. Trailing Stop Hit
+                else if (ltp <= trailingEma && trailingEma > stopLoss) {
+                    newStatus = 'Trailed Exit';
+                    exitPrice = trailingEma;
+                    exitReason = `🔄 Trailing Stop triggered at ₹${ltp.toFixed(2)}`;
+                }
             }
 
             const effectivePrice = exitPrice !== null ? exitPrice : ltp;

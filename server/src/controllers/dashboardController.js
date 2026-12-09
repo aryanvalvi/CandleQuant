@@ -99,12 +99,140 @@ function computeLiveTradeMetrics(activeTrade, tickers) {
     return { currentLtp, grossPnl, netPnl, pnlPct };
 }
 
+let lastBrokerSyncTime = 0;
+
+async function syncBrokerPositions(force = false) {
+    const nowMs = Date.now();
+    if (!force && (nowMs - lastBrokerSyncTime < 15000)) return { synced: 0, closed: 0 };
+    lastBrokerSyncTime = nowMs;
+
+    const positions = await angelService.getPositions();
+    if (!Array.isArray(positions)) return { synced: 0, closed: 0 };
+
+    const angelWS = require('../services/angelWebSocketService');
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    let synced = 0;
+    let closed = 0;
+
+    // 1. Import any open NFO option positions placed directly on Angel One
+    for (const pos of positions) {
+        if (pos.exchange !== 'NFO' || pos.instrumenttype !== 'OPTIDX') continue;
+        const netQty = Number(pos.netqty || 0);
+        const indexSym = (pos.symbolname || '').toUpperCase();
+        if (!['NIFTY', 'BANKNIFTY', 'FINNIFTY'].includes(indexSym)) continue;
+
+        const existingOpen = await Trade.findOne({
+            status: 'Open (Live)',
+            $or: [
+                { tradingsymbol: pos.tradingsymbol },
+                { symboltoken: String(pos.symboltoken) }
+            ]
+        });
+
+        if (netQty > 0 && !existingOpen) {
+            const entryPrice = Number(pos.buyavgprice || pos.netprice || pos.ltp || 0);
+            const currentLtp = Number(pos.ltp || entryPrice);
+            if (entryPrice <= 0) continue;
+
+            const strikeNum = Math.round(parseFloat(pos.strikeprice || 0));
+            const optType = (pos.optiontype || (pos.tradingsymbol?.endsWith('PE') ? 'PE' : 'CE')).toUpperCase();
+            const lotSize = Number(pos.lotsize || 65);
+            const lots = Math.max(1, Math.round(netQty / lotSize));
+
+            let slMult = 0.88;
+            let targetMult = 1.25;
+            if (entryPrice < 40) {
+                slMult = 0.72;
+                targetMult = 1.60;
+            } else if (entryPrice < 80) {
+                slMult = 0.82;
+                targetMult = 1.40;
+            }
+
+            const totalTradesCount = await Trade.countDocuments();
+            const nextTradeId = `#${String(totalTradesCount + 1).padStart(3, '0')}`;
+            const grossPnl = Number(((currentLtp - entryPrice) * netQty).toFixed(2));
+            const netPnl = Number((grossPnl - 45).toFixed(2));
+
+            await Trade.create({
+                tradeId: nextTradeId,
+                strategy: 'MANUAL_ANGEL',
+                index: indexSym,
+                position: optType === 'PE' ? 'BUY_PE' : 'BUY_CE',
+                strike: `${strikeNum} ${optType}`,
+                lots,
+                qty: netQty,
+                entryPrice,
+                stopLoss: Number((entryPrice * slMult).toFixed(2)),
+                target: Number((entryPrice * targetMult).toFixed(2)),
+                ltp: currentLtp,
+                trailingEma: Number((entryPrice * slMult).toFixed(2)),
+                status: 'Open (Live)',
+                grossPnl,
+                netPnl,
+                charges: 45,
+                rationale: 'Synced directly from Angel One live position.',
+                executionMode: 'LIVE',
+                productType: pos.producttype === 'CARRYFORWARD' ? 'CARRYFORWARD' : 'INTRADAY',
+                tradingsymbol: pos.tradingsymbol,
+                symboltoken: String(pos.symboltoken),
+                dateStr: todayStr,
+                executionTime: new Date(),
+            });
+
+            angelWS.subscribeOption(pos.symboltoken);
+            synced++;
+            console.log(`🔄 [Broker Sync] Imported Angel One position ${pos.tradingsymbol} (${netQty} qty @ ₹${entryPrice}) as Trade ${nextTradeId}`);
+        } else if (netQty === 0 && existingOpen && existingOpen.executionMode === 'LIVE') {
+            // User squared off this position manually in Angel One app
+            const exitPrice = Number(pos.sellavgprice || pos.ltp || existingOpen.ltp || existingOpen.entryPrice);
+            const grossPnl = Number(((exitPrice - existingOpen.entryPrice) * existingOpen.qty).toFixed(2));
+            const netPnl = Number((grossPnl - (existingOpen.charges || 45)).toFixed(2));
+
+            existingOpen.status = 'Closed';
+            existingOpen.exitPrice = exitPrice;
+            existingOpen.ltp = exitPrice;
+            existingOpen.grossPnl = grossPnl;
+            existingOpen.netPnl = netPnl;
+            existingOpen.exitTime = new Date();
+            await existingOpen.save();
+            angelWS.unsubscribeOption(existingOpen.symboltoken);
+            closed++;
+            console.log(`🔄 [Broker Sync] Marked ${existingOpen.tradeId} (${existingOpen.tradingsymbol}) Closed from Angel One.`);
+        }
+    }
+
+    return { synced, closed };
+}
+
+exports.syncPositions = async (req, res) => {
+    try {
+        const result = await syncBrokerPositions(true);
+        res.json({
+            success: true,
+            message: result.synced > 0
+                ? `Synced ${result.synced} open position(s) from Angel One.`
+                : result.closed > 0
+                    ? `Closed ${result.closed} squared-off position(s) from Angel One.`
+                    : 'Positions are already in sync with Angel One.',
+            ...result
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
 exports.getDashboardOverview = async (req, res) => {
     try {
+        let config = await RiskConfig.findOne().lean();
+        if (config && config.paperTradingMode === false) {
+            await syncBrokerPositions(false).catch(() => {});
+        }
+
         // Fetch only actual user trades from MongoDB (NO auto-seeding of backtest data)
         const trades = await Trade.find().sort({ executionTime: 1 }).lean();
-        
-        let config = await RiskConfig.findOne().lean();
         if (!config) {
             config = {
                 accountEquity: 10000.00,
@@ -544,7 +672,7 @@ exports.emergencyExitPosition = async (req, res) => {
 
 exports.adjustStopLoss = async (req, res) => {
     try {
-        const { newStopLoss, newTarget, newTrailingEma, newProductType } = req.body;
+        const { newStopLoss, newTarget, newTrailingEma, newProductType, autoExitEnabled } = req.body;
         const activeTrade = await Trade.findOne({ status: 'Open (Live)' });
         if (!activeTrade) {
             return res.status(404).json({ success: false, message: 'No active open position found.' });
@@ -562,6 +690,10 @@ exports.adjustStopLoss = async (req, res) => {
         if (newTrailingEma !== undefined && !isNaN(Number(newTrailingEma)) && Number(newTrailingEma) > 0) {
             activeTrade.trailingEma = Number(Number(newTrailingEma).toFixed(2));
             updates.push(`Trail ₹${activeTrade.trailingEma}`);
+        }
+        if (autoExitEnabled !== undefined) {
+            activeTrade.autoExitEnabled = Boolean(autoExitEnabled);
+            updates.push(`Auto Exit ${activeTrade.autoExitEnabled ? 'ON' : 'OFF'}`);
         }
 
         if (newProductType && (newProductType === 'INTRADAY' || newProductType === 'CARRYFORWARD')) {
@@ -637,6 +769,7 @@ exports.getLiveTickers = async (req, res) => {
                 stopLoss: activeTrade.stopLoss,
                 trailingEmaLock: activeTrade.trailingEma || activeTrade.stopLoss,
                 productType: activeTrade.productType || 'INTRADAY',
+                autoExitEnabled: activeTrade.autoExitEnabled !== false,
                 status: 'Active Position'
             };
         }
