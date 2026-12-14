@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  email        String   @unique
+  passwordHash String
+  role         String   @default("trader") // "admin" | "trader"
+  accountTier  String   @default("Pro Account")
+  lastLogin    DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // One-to-one user configs & broker link
+  brokerAccount  BrokerAccount?
+  strategyConfig StrategyConfig?
+  riskConfig     RiskConfig?
+
+  // User's trade history
+  trades           Trade[]
+  customStrategies CustomStrategy[]
+}
+
+// 2. Angel One Broker Session (Option A: Publisher OAuth Login)
+// Tokens are encrypted with AES-256-GCM before saving to PostgreSQL.
+// SmartAPI tokens expire at midnight IST, tracked via tokenDate ("YYYY-MM-DD").
+model BrokerAccount {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  broker      String  @default("ANGEL_ONE")
+  clientCode  String
+  accountName String?
+
+  encryptedJwt     String
+  encryptedFeed    String?
+  encryptedRefresh String?
+  tokenDate        String // IST date e.g. "2026-12-14"
+
+  isActive  Boolean  @default(true)
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// 3. Per-User Strategy & Index Selection
+model StrategyConfig {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  strategies         Json // Map of strategy keys -> boolean (e.g. { "PPT": true, "STAR": true })
+  indices            Json // Map of index keys -> boolean (e.g. { "NIFTY": true, "BANKNIFTY": false })
+  autoTradingEnabled Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+// 4. Per-User Capital & Risk Management
+model RiskConfig {
+  id     String @id @default(uuid())
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  accountEquity           Float @default(38683.75)
+  baseCapital             Float @default(10000.00)
+  peakEquity              Float @default(38683.75)
+  dailyLossLimitPct       Float @default(3.5)
+  weeklyLossLimitPct      Float @default(7.0)
+  maxDailyTrades          Int   @default(2)
+  maxDailyLossStreak      Int   @default(2)
+  peakDrawdownThrottlePct Float @default(18.0)
+  maxLotsCeiling          Int   @default(20)
+  bankniftyCapitalBarrier Float @default(25000)
+
+  dailyKillSwitchActive  Boolean @default(false)
+  weeklyKillSwitchActive Boolean @default(false)
+  consecutiveLossStreak  Int     @default(0)
+  marketRegime           String  @default("TRENDING") // "TRENDING" | "RANGING" | "HIGH_VOLATILITY"
+  paperTradingMode       Boolean @default(true)
+  liveRealTradingArmed   Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// 5. Per-User Executed Trades (Paper & Live)
+model Trade {
+  id      String @id @default(uuid())
+  tradeId String @unique
+  userId  String
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  strategy String
+  index    String @default("NIFTY") // "NIFTY" | "BANKNIFTY" | "FINNIFTY"
+  position String // "BUY_CE" | "BUY_PE" | "SELL_CE" | "SELL_PE"
+  strike   String
+  lots     Int    @default(1)
+  qty      Int    @default(25)
+
+  entryPrice  Float
+  entrySpot   Float  @default(0)
+  stopLoss    Float
+  target      Float
+  trailingEma Float?
+  ltp         Float?
+  exitPrice   Float?
+
+  status    String @default("Open (Live)") // "Open (Live)" | "Target Hit" | "SL Hit" | "Trailed Exit" | "Cancelled" | "Closed"
+  netPnl    Float  @default(0)
+  grossPnl  Float  @default(0)
+  charges   Float  @default(45)
+  gammaPnl  Float  @default(0)
+  thetaPnl  Float  @default(0)
+  rationale String @default("Mathematical entry confirmation")
+
+  executionMode   String  @default("PAPER") // "PAPER" | "LIVE"
+  productType     String  @default("INTRADAY") // "INTRADAY" | "CARRYFORWARD"
+  autoExitEnabled Boolean @default(true)
+
+  tradingsymbol String?
+  symboltoken   String?
+  brokerOrderId String?
+  exitOrderId   String?
+
+  dateStr       String // "YYYY-MM-DD" (IST)
+  executionTime DateTime  @default(now())
+  exitTime      DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([userId, dateStr])
+  @@index([userId, status])
+}
+
+// 6. Shared Daily Market Levels (CPR, PDH/PDL, Standard & Weekly Pivots)
+// Same across all users for a given index and trading date.
+model MarketLevels {
+  id      String @id @default(uuid())
+  symbol  String // "NIFTY" | "BANKNIFTY" | "FINNIFTY"
+  dateStr String // "YYYY-MM-DD"
+
+  yesterdayOHLC  Json?
+  pdh            Float?
+  pdl            Float?
+  pdc            Float?
+  cpr            Json?
+  standardPivots Json?
+  weeklyPivots   Json?
+  allLevels      Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([symbol, dateStr])
+}
+
+// 7. Per-User Visual Custom Strategies (JSON Rule Builder)
+model CustomStrategy {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name       String
+  definition Json
+  version    Int      @default(1)
+  enabled    Boolean  @default(false)
+
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, name])
+}

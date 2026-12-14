@@ -305,5 +305,49 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ mode, armed }),
     }),
+
+  // Multi-User Broker OAuth (Angel One)
+  getBrokerStatus: () =>
+    request<{ success: boolean; connected: boolean; expired: boolean; clientCode?: string; accountName?: string; tokenDate?: string }>('/broker/status'),
+
+  connectAngelOne: () =>
+    request<{ success: boolean; url: string }>('/broker/angel/connect'),
+
+  disconnectAngelOne: () =>
+    request<{ success: boolean; message: string }>('/broker/disconnect', { method: 'POST' }),
+
+  // Custom Strategy Builder & Chart Simulator
+  getCustomStrategies: () =>
+    request<{ success: boolean; strategies: any[] }>('/custom-strategies'),
+
+  saveCustomStrategy: (name: string, definition: any) =>
+    request<{ success: boolean; strategy: any }>('/custom-strategies', {
+      method: 'POST',
+      body: JSON.stringify({ name, definition }),
+    }),
+
+  toggleCustomStrategy: (id: string, enabled: boolean) =>
+    request<{ success: boolean; strategy: any }>(`/custom-strategies/${id}/toggle`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled }),
+    }),
+
+  deleteCustomStrategy: (id: string) =>
+    request<{ success: boolean }>(`/custom-strategies/${id}`, {
+      method: 'DELETE',
+    }),
+
+  simulateCustomStrategy: (payload: { name: string; definition: any; index: string }) =>
+    request<{
+      success: boolean;
+      symbol: string;
+      dataSource: string;
+      summary: any;
+      trades: any[];
+      chartData: { candles: any[]; markers: any[]; levels: Record<string, number>; ema8: any[]; ema20: any[] };
+    }>('/custom-strategies/simulate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 

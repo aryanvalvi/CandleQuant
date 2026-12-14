@@ -20,127 +20,124 @@ const { evaluateGapRejectionPattern } = require('../strategies/gapRejectionPatte
 const { evaluateGapFillBreakoutPattern } = require('../strategies/gapFillBreakoutPattern');
 const { evaluateMWReversalPattern } = require('../strategies/mwReversalPattern');
 
-class LiveTradingDaemon {
-    constructor() {
-        this.isRunning = false;
-        this.intervalId = null;
-        this.lastCandleScanMinute = -1;
-        this.cachedQuotes = {};
-        this.cachedOptionQuotes = {};
-        this.lastQuoteTime = 0;
-        this.lastOptionLtpPoll = 0;
-        this.isGuarding = false;
-        this.isScanning = false;
-        this.lastPreCloseLogMinute = -1;
+let isRunning = false;
+let intervalId = null;
+let lastCandleScanMinute = -1;
+const cachedQuotes = {};
+const cachedOptionQuotes = {};
+let lastQuoteTime = 0;
+let lastOptionLtpPoll = 0;
+let isGuarding = false;
+let isScanning = false;
+let lastPreCloseLogMinute = -1;
+
+async function start() {
+    if (isRunning) return;
+    isRunning = true;
+    console.log(`\n======================================================================`);
+    console.log(`🚀 CANDLEQUANT AUTONOMOUS TRADING DAEMON STARTED`);
+    console.log(`   Continuous Real-Time Millisecond Tick Guardian & Multi-Strategy Scanner`);
+    console.log(`   Started at: ${new Date().toLocaleTimeString('en-IN')}`);
+    console.log(`======================================================================\n`);
+
+    try {
+        await angelService.ensureAuthenticated();
+        await marketLevelsService.ensureAllIndicesLevelsForToday();
+    } catch (e) {
+        console.warn('[Daemon] Market levels initialization notice:', e.message);
     }
 
-    async start() {
-        if (this.isRunning) return;
-        this.isRunning = true;
-        console.log(`\n======================================================================`);
-        console.log(`🚀 CANDLEQUANT AUTONOMOUS TRADING DAEMON STARTED`);
-        console.log(`   Continuous Real-Time Millisecond Tick Guardian & Multi-Strategy Scanner`);
-        console.log(`   Started at: ${new Date().toLocaleTimeString('en-IN')}`);
-        console.log(`======================================================================\n`);
+    // Run the tick & execution cycle every 2 seconds
+    intervalId = setInterval(() => cycle(), 2000);
+    console.log('[Daemon] Scheduled 5-minute candle scanner on upcoming candle close.');
+}
 
-        try {
-            await angelService.ensureAuthenticated();
-            await marketLevelsService.ensureAllIndicesLevelsForToday();
-        } catch (e) {
-            console.warn('[Daemon] Market levels initialization notice:', e.message);
-        }
-
-        // Run the tick & execution cycle every 2 seconds
-        this.intervalId = setInterval(() => this.cycle(), 2000);
-        console.log('[Daemon] Scheduled 5-minute candle scanner on upcoming candle close.');
-    }
-
-    async cycle() {
-        try {
-            const now = new Date();
-            const hours = now.getHours();
-            const minutes = now.getMinutes();
-
-            // Check if market hours (09:15 to 15:30 IST)
-            const isMarketHours = (hours === 9 && minutes >= 15) || (hours > 9 && hours < 15) || (hours === 15 && minutes <= 30);
-            if (!isMarketHours) {
-                // Outside market hours, sleep gently
-                return;
-            }
-
-            // 1. Fetch live quotes for active indices
-            await this.updateQuotes();
-
-            // 2. Microsecond Risk Guardian: Monitor any open active trade
-            await this.guardActivePosition();
-
-            // 3. Continuous 5th-Minute Socket Scanner + Exact 5-Min Candle Close Scanner
-            // Strictly forbid new trade entries after 03:00 PM IST (intraday risk boundary)
-            const isNewEntryAllowed = (hours === 9 && minutes >= 15) || (hours > 9 && hours < 15);
-            if (isNewEntryAllowed) {
-                const isFifthMinute = (minutes % 5 === 4); // 5th minute of the 5m candle (e.g., :04, :09, :14, :19...)
-                const isCandleClose = (minutes % 5 === 0 && this.lastCandleScanMinute !== minutes);
-
-                if (isCandleClose) {
-                    this.lastCandleScanMinute = minutes;
-                    await this.scanCandlesForEntry({ quiet: false });
-                } else if (isFifthMinute) {
-                    const shouldLogThisMinute = this.lastPreCloseLogMinute !== minutes;
-                    if (shouldLogThisMinute) this.lastPreCloseLogMinute = minutes;
-                    await this.scanCandlesForEntry({ quiet: !shouldLogThisMinute });
-                }
-            }
-        } catch (err) {
-            console.error('[Daemon Error in cycle]:', err.message);
-        }
-    }
-
-    /**
-     * Called directly on every incoming WebSocket tick during the 5th minute of a 5m candle
-     * so strategy checks & order execution happen continuously with zero timer delay.
-     */
-    async onLiveCandleTick() {
-        if (this.isScanning || mongoose.connection.readyState !== 1) return;
+async function cycle() {
+    try {
         const now = new Date();
         const hours = now.getHours();
         const minutes = now.getMinutes();
+
+        // Check if market hours (09:15 to 15:30 IST)
+        const isMarketHours = (hours === 9 && minutes >= 15) || (hours > 9 && hours < 15) || (hours === 15 && minutes <= 30);
+        if (!isMarketHours) {
+            // Outside market hours, sleep gently
+            return;
+        }
+
+        // 1. Fetch live quotes for active indices
+        await updateQuotes();
+
+        // 2. Microsecond Risk Guardian: Monitor any open active trade
+        await guardActivePosition();
+
+        // 3. Continuous 5th-Minute Socket Scanner + Exact 5-Min Candle Close Scanner
+        // Strictly forbid new trade entries after 03:00 PM IST (intraday risk boundary)
         const isNewEntryAllowed = (hours === 9 && minutes >= 15) || (hours > 9 && hours < 15);
-        if (!isNewEntryAllowed || minutes % 5 !== 4) return;
+        if (isNewEntryAllowed) {
+            const isFifthMinute = (minutes % 5 === 4); // 5th minute of the 5m candle (e.g., :04, :09, :14, :19...)
+            const isCandleClose = (minutes % 5 === 0 && lastCandleScanMinute !== minutes);
 
-        const shouldLogThisMinute = this.lastPreCloseLogMinute !== minutes;
-        if (shouldLogThisMinute) this.lastPreCloseLogMinute = minutes;
-        await this.scanCandlesForEntry({ quiet: !shouldLogThisMinute });
+            if (isCandleClose) {
+                lastCandleScanMinute = minutes;
+                await scanCandlesForEntry({ quiet: false });
+            } else if (isFifthMinute) {
+                const shouldLogThisMinute = lastPreCloseLogMinute !== minutes;
+                if (shouldLogThisMinute) lastPreCloseLogMinute = minutes;
+                await scanCandlesForEntry({ quiet: !shouldLogThisMinute });
+            }
+        }
+    } catch (err) {
+        console.error('[Daemon Error in cycle]:', err.message);
     }
+}
 
-    async updateQuotes(force = false) {
-        // Primary feed is 100% real-time WebSocket 2.0 (SmartStream).
-        // Only trigger REST fallback if WebSocket has not received a tick in > 60 seconds.
-        const now = Date.now();
-        const hasWebSocketTicks = this.cachedQuotes['NIFTY'] && (now - (this.cachedQuotes['NIFTY'].timestamp || 0) < 60000);
-        if (!force && hasWebSocketTicks) return;
+/**
+ * Called directly on every incoming WebSocket tick during the 5th minute of a 5m candle
+ * so strategy checks & order execution happen continuously with zero timer delay.
+ */
+async function onLiveCandleTick() {
+    if (isScanning || mongoose.connection.readyState !== 1) return;
+    const now = new Date();
+    const hours = now.getHours();
+    const minutes = now.getMinutes();
+    const isNewEntryAllowed = (hours === 9 && minutes >= 15) || (hours > 9 && hours < 15);
+    if (!isNewEntryAllowed || minutes % 5 !== 4) return;
 
-        if (!force && (now - this.lastQuoteTime < 30000)) return;
-        this.lastQuoteTime = now;
+    const shouldLogThisMinute = lastPreCloseLogMinute !== minutes;
+    if (shouldLogThisMinute) lastPreCloseLogMinute = minutes;
+    await scanCandlesForEntry({ quiet: !shouldLogThisMinute });
+}
 
-        try {
-            const n = await angelService.getLiveQuote('NIFTY').catch(() => null);
-            if (n) this.cachedQuotes['NIFTY'] = n;
+async function updateQuotes(force = false) {
+    // Primary feed is 100% real-time WebSocket 2.0 (SmartStream).
+    // Only trigger REST fallback if WebSocket has not received a tick in > 60 seconds.
+    const now = Date.now();
+    const hasWebSocketTicks = cachedQuotes['NIFTY'] && (now - (cachedQuotes['NIFTY'].timestamp || 0) < 60000);
+    if (!force && hasWebSocketTicks) return;
 
-            const b = await angelService.getLiveQuote('BANKNIFTY').catch(() => null);
-            if (b) this.cachedQuotes['BANKNIFTY'] = b;
+    if (!force && (now - lastQuoteTime < 30000)) return;
+    lastQuoteTime = now;
 
-            const f = await angelService.getLiveQuote('FINNIFTY').catch(() => null);
-            if (f) this.cachedQuotes['FINNIFTY'] = f;
-        } catch (e) {}
-    }
+    try {
+        const n = await angelService.getLiveQuote('NIFTY').catch(() => null);
+        if (n) cachedQuotes['NIFTY'] = n;
 
-    /**
-     * Microsecond Risk Guardian:
-     * Checks Target, Stop Loss, and Trailing Stops on every tick for open position.
-     */
-    async guardActivePosition() {
-        if (this.isGuarding || mongoose.connection.readyState !== 1) return;
-        this.isGuarding = true;
+        const b = await angelService.getLiveQuote('BANKNIFTY').catch(() => null);
+        if (b) cachedQuotes['BANKNIFTY'] = b;
+
+        const f = await angelService.getLiveQuote('FINNIFTY').catch(() => null);
+        if (f) cachedQuotes['FINNIFTY'] = f;
+    } catch (e) {}
+}
+
+/**
+ * Microsecond Risk Guardian:
+ * Checks Target, Stop Loss, and Trailing Stops on every tick for open position.
+ */
+async function guardActivePosition() {
+    if (isGuarding || mongoose.connection.readyState !== 1) return;
+    isGuarding = true;
         try {
             const activeTrade = await Trade.findOne({ status: 'Open (Live)' });
             if (!activeTrade) return;
@@ -161,15 +158,15 @@ class LiveTradingDaemon {
                     angelWS.subscribeOption(tokenStr);
                 } catch (e) {}
 
-                const wsOpt = this.cachedOptionQuotes[tokenStr];
+                const wsOpt = cachedOptionQuotes[tokenStr];
                 if (wsOpt && (Date.now() - wsOpt.timestamp < 10000)) {
                     ltp = wsOpt.ltp;
-                } else if (activeTrade.tradingsymbol && (Date.now() - this.lastOptionLtpPoll >= 3000)) {
-                    this.lastOptionLtpPoll = Date.now();
+                } else if (activeTrade.tradingsymbol && (Date.now() - lastOptionLtpPoll >= 3000)) {
+                    lastOptionLtpPoll = Date.now();
                     const restOptLtp = await angelService.getOptionLtp(activeTrade.tradingsymbol, tokenStr);
                     if (restOptLtp && restOptLtp > 0) {
                         ltp = restOptLtp;
-                        this.cachedOptionQuotes[tokenStr] = { ltp: restOptLtp, timestamp: Date.now() };
+                        cachedOptionQuotes[tokenStr] = { ltp: restOptLtp, timestamp: Date.now() };
                     }
                 }
             }
@@ -180,7 +177,7 @@ class LiveTradingDaemon {
                     // Never trigger a fake spot-delta SL/Target on a REAL LIVE order when option LTP isn't received yet
                     return;
                 }
-                const quote = this.cachedQuotes[indexName];
+                const quote = cachedQuotes[indexName];
                 if (!quote || !quote.spot) return;
                 const currentSpot = quote.spot;
                 const entrySpot = activeTrade.entrySpot || (currentSpot - 18.9);
@@ -293,24 +290,24 @@ class LiveTradingDaemon {
                 await activeTrade.save();
             }
         } finally {
-            this.isGuarding = false;
+            isGuarding = false;
         }
     }
 
-    /**
-     * Scans for new trade entry continuously in the 4th-5th minute & at 5-minute candle closes
-     */
-    async scanCandlesForEntry({ quiet = false } = {}) {
-        if (this.isScanning) return;
-        this.isScanning = true;
-        try {
-            return await this._scanCandlesForEntryInternal({ quiet });
-        } finally {
-            this.isScanning = false;
-        }
+/**
+ * Scans for new trade entry continuously in the 4th-5th minute & at 5-minute candle closes
+ */
+async function scanCandlesForEntry({ quiet = false } = {}) {
+    if (isScanning) return;
+    isScanning = true;
+    try {
+        return await _scanCandlesForEntryInternal({ quiet });
+    } finally {
+        isScanning = false;
     }
+}
 
-    async _scanCandlesForEntryInternal({ quiet = false } = {}) {
+async function _scanCandlesForEntryInternal({ quiet = false } = {}) {
         const stratConfig = (await StrategyConfig.findOne().lean()) || (await StrategyConfig.getOrCreateDefault());
         if (stratConfig.autoTradingEnabled === false) {
             if (!quiet) console.log('[Daemon] Auto-trading paused by user in Strategy Matrix.');
@@ -403,7 +400,7 @@ class LiveTradingDaemon {
                     continue;
                 }
 
-                const quote = this.cachedQuotes[idx.symbol];
+                const quote = cachedQuotes[idx.symbol];
                 const currentSpot = quote?.spot || intradayCandles[intradayCandles.length - 1].close;
 
                 // 3. Run all 14 mathematical strategies via Master Engine
@@ -592,22 +589,31 @@ class LiveTradingDaemon {
         }
     }
 
-    stop() {
-        if (this.intervalId) {
-            clearInterval(this.intervalId);
-            this.intervalId = null;
-        }
-        this.isRunning = false;
-        console.log('[Daemon] Stopped.');
+function stop() {
+    if (intervalId) {
+        clearInterval(intervalId);
+        intervalId = null;
     }
+    isRunning = false;
+    console.log('[Daemon] Stopped.');
 }
 
-const daemon = new LiveTradingDaemon();
+const daemon = {
+    start,
+    stop,
+    cycle,
+    updateQuotes,
+    guardActivePosition,
+    onLiveCandleTick,
+    scanCandlesForEntry,
+    cachedQuotes,
+    cachedOptionQuotes
+};
 
 // Auto-start if invoked directly
 if (require.main === module) {
     mongoose.connect(process.env.MONGODB_URI).then(() => {
-        daemon.start();
+        start();
     });
 }
 

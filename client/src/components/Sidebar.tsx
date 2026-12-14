@@ -24,6 +24,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems = [
     { id: 'overview', label: 'Terminal Overview', icon: LayoutDashboard },
     { id: 'advance-paper', label: 'Advance Paper Trading', icon: FlaskConical, badge: 'PRO' },
+    { id: 'strategy-builder', label: 'Strategy Builder', icon: Cpu, badge: 'NEW' },
     { id: 'greeks-risk', label: 'Greeks & Risk', icon: Activity },
     { id: 'strategy-matrix', label: 'Strategy Matrix', icon: Cpu, badge: '14' },
     { id: 'backtests', label: 'Backtests & Audit', icon: FileText },

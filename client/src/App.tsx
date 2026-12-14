@@ -16,6 +16,7 @@ import { StrategyMatrixView } from './views/StrategyMatrixView';
 import { BacktestAuditView } from './views/BacktestAuditView';
 import { AdvancePaperTradingView } from './views/AdvancePaperTradingView';
 import { SettingsView } from './views/SettingsView';
+import { StrategyBuilder } from './components/StrategyBuilder';
 import { api } from './services/api';
 import { marketSocket } from './services/marketSocket';
 
@@ -328,6 +329,8 @@ const MainTerminal: React.FC = () => {
           )}
 
           {currentTab === 'advance-paper' && <AdvancePaperTradingView />}
+
+          {currentTab === 'strategy-builder' && <StrategyBuilder />}
 
           {currentTab === 'greeks-risk' && <GreeksAndRiskView />}
 

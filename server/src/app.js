@@ -46,12 +46,16 @@ const strategyRoutes = require('./routes/strategyRoutes');
 const riskRoutes = require('./routes/riskRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
 const backtestRoutes = require('./routes/backtestRoutes');
+const brokerRoutes = require('./routes/brokerRoutes');
+const customStrategyRoutes = require('./routes/customStrategyRoutes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/strategies', strategyRoutes);
 app.use('/api/risk', riskRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/backtest', backtestRoutes);
+app.use('/api/broker', brokerRoutes);
+app.use('/api/custom-strategies', customStrategyRoutes);
 
 // Base Health Check
 app.get('/api/health', (req, res) => {
