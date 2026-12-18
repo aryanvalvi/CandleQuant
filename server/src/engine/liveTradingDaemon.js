@@ -329,7 +329,7 @@ async function _scanCandlesForEntryInternal({ quiet = false } = {}) {
             }
 
             if (riskConfig.dailyKillSwitchActive) {
-                console.log('[Daemon] Trading halted: Daily Kill Switch is active.');
+                if (!quiet) console.log('[Daemon] Trading halted: Daily Kill Switch is active.');
                 return;
             }
         }

@@ -15,7 +15,7 @@ export const LiveSignalFeed: React.FC<LiveSignalFeedProps> = ({
         <div className="flex items-center justify-between mb-1">
           <h3 className="text-xs font-bold text-slate-900 tracking-tight">Live Signal Feed</h3>
           <span className="flex items-center space-x-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
             <span>● Active</span>
           </span>
         </div>

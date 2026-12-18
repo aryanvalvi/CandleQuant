@@ -478,7 +478,7 @@ export const AdvancePaperTradingView: React.FC = () => {
           </div>
           <div className="flex items-center space-x-3">
             <div className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold flex items-center space-x-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
               <span>Local DB Cache: Active</span>
             </div>
             <button

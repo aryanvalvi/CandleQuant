@@ -201,7 +201,7 @@ const MainTerminal: React.FC = () => {
     return (
       <div className="min-h-screen bg-slate-900 flex items-center justify-center text-white text-xs font-mono">
         <div className="flex items-center space-x-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+          <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
           <span>INITIALIZING CANDLEQUANT CORE...</span>
         </div>
       </div>
@@ -228,6 +228,8 @@ const MainTerminal: React.FC = () => {
         setCurrentTab={setCurrentTab}
         systemLatency={dashboardData?.systemLatency || '0.84ms'}
         routerStatus={dashboardData?.routerStatus || 'Active'}
+        realBrokerData={realBrokerData}
+        apiConnected={dashboardData?.apiConnected}
       />
 
       {/* Main Content Area */}
@@ -261,7 +263,7 @@ const MainTerminal: React.FC = () => {
                             : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                         }`}
                       >
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                         <span>Live Candlestick Chart (5m Intraday)</span>
                       </button>
                       <button

@@ -21,7 +21,14 @@ import {
   Moon,
   Plus,
   Trash2,
-  Minus
+  Crosshair,
+  SlidersHorizontal,
+  Layers,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Check
 } from 'lucide-react';
 
 interface LiveMarketChartProps {
@@ -81,6 +88,10 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
   // Support & Resistance drawing tools
   const [drawMode, setDrawMode] = useState<'none' | 'SUPPORT' | 'RESISTANCE'>('none');
   const [manualSRInput, setManualSRInput] = useState<string>('');
+  const [indicatorsOpen, setIndicatorsOpen] = useState<boolean>(false);
+  const [toolsOpen, setToolsOpen] = useState<boolean>(true);
+  const [pricePopoverOpen, setPricePopoverOpen] = useState<boolean>(false);
+  const [levelsPopoverOpen, setLevelsPopoverOpen] = useState<boolean>(false);
   const [customSRLevels, setCustomSRLevels] = useState<CustomSRLevel[]>(() => {
     try {
       const saved = localStorage.getItem('cq_custom_sr_levels');
@@ -555,8 +566,8 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
         {/* Left: Index Selector & Live Price */}
         <div className="flex items-center space-x-3">
           <div
-            className={`flex items-center space-x-1 p-1 rounded-xl border ${
-              isLightMode ? 'bg-slate-100 border-slate-200' : 'bg-slate-900/90 border-slate-800'
+            className={`flex items-center space-x-0.5 p-0.5 rounded-lg border ${
+              isLightMode ? 'bg-slate-100 border-slate-200' : 'bg-slate-900 border-slate-800'
             }`}
           >
             {['NIFTY', 'BANKNIFTY', 'FINNIFTY'].map((sym) => {
@@ -567,12 +578,14 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
                   onClick={() => {
                     if (selectedSymbol !== sym) setSelectedSymbol(sym);
                   }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold tracking-tight transition-colors cursor-pointer ${
                     isSelected
-                      ? 'bg-emerald-500 text-slate-950 shadow-xs'
+                      ? isLightMode
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-700 text-white'
                       : isLightMode
                         ? 'text-slate-600 hover:text-slate-900 hover:bg-white'
-                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/80'
                   }`}
                 >
                   {sym}
@@ -582,208 +595,89 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           </div>
 
           <div className="flex items-baseline space-x-2">
-            <span className={`text-lg font-bold font-mono ${isLightMode ? 'text-slate-900' : 'text-white'}`}>
+            <span className={`text-base font-bold font-mono ${isLightMode ? 'text-slate-900' : 'text-white'}`}>
               ₹{spot.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </span>
-            <span className={`text-xs font-bold flex items-center space-x-0.5 ${isUp ? 'text-emerald-500' : 'text-rose-500'}`}>
+            <span className={`text-xs font-semibold flex items-center space-x-0.5 ${isUp ? 'text-emerald-500' : 'text-rose-500'}`}>
               {isUp ? <TrendingUp className="w-3 h-3 inline" /> : <TrendingDown className="w-3 h-3 inline" />}
               <span>{isUp ? '+' : ''}{points.toFixed(2)} ({isUp ? '+' : ''}{change.toFixed(2)}%)</span>
             </span>
           </div>
-
-          <div className="hidden sm:flex items-center space-x-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[10px] font-bold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>LIVE TICKS</span>
-          </div>
         </div>
 
-        {/* Right: Overlays & Theme Toggles */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => setShowEMA(!showEMA)}
-            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showEMA
-                ? 'bg-blue-500/20 text-blue-500 border border-blue-500/30'
-                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            EMA 8/20
-          </button>
-          <button
-            onClick={() => setShowCPR(!showCPR)}
-            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showCPR
-                ? 'bg-sky-500/20 text-sky-500 border border-sky-500/30'
-                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            CPR
-          </button>
-          <button
-            onClick={() => setShowPivots(!showPivots)}
-            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showPivots
-                ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/30'
-                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            R1/S1
-          </button>
-          <button
-            onClick={() => setShowPDHL(!showPDHL)}
-            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showPDHL
-                ? 'bg-purple-500/20 text-purple-500 border border-purple-500/30'
-                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            PDH/PDL
-          </button>
-          <button
-            onClick={() => setShowMarkers(!showMarkers)}
-            className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-all cursor-pointer ${
-              showMarkers
-                ? 'bg-amber-500/20 text-amber-500 border border-amber-500/30'
-                : isLightMode ? 'bg-slate-100 text-slate-500' : 'bg-slate-800 text-slate-400'
-            }`}
-          >
-            Signals
-          </button>
+        {/* Right: Clean TradingView-style Controls (No gimmicky colors) */}
+        <div className="flex items-center space-x-1.5 relative">
+          {/* Indicators Dropdown */}
+          <div className="relative">
+            <button
+              onClick={() => setIndicatorsOpen((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium flex items-center space-x-1.5 border transition-colors cursor-pointer ${
+                isLightMode
+                  ? 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  : 'bg-slate-900 text-slate-200 border-slate-800 hover:bg-slate-800'
+              }`}
+              title="Indicators & Overlays"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Indicators</span>
+            </button>
 
-          {/* Day Light / Dark Mode Toggle */}
+            {indicatorsOpen && (
+              <div
+                className={`absolute right-0 mt-1.5 w-48 rounded-lg border shadow-xl p-1.5 z-30 ${
+                  isLightMode
+                    ? 'bg-white border-slate-200 text-slate-800'
+                    : 'bg-[#131722] border-slate-800 text-slate-200'
+                }`}
+              >
+                {[
+                  { label: 'EMA 8 / 20', active: showEMA, toggle: () => setShowEMA(!showEMA) },
+                  { label: 'CPR (TC / P / BC)', active: showCPR, toggle: () => setShowCPR(!showCPR) },
+                  { label: 'Pivots (R1 / S1)', active: showPivots, toggle: () => setShowPivots(!showPivots) },
+                  { label: 'PDH / PDL', active: showPDHL, toggle: () => setShowPDHL(!showPDHL) },
+                  { label: 'Entry Signals', active: showMarkers, toggle: () => setShowMarkers(!showMarkers) },
+                ].map((ind) => (
+                  <button
+                    key={ind.label}
+                    onClick={ind.toggle}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                      isLightMode ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                    }`}
+                  >
+                    <span>{ind.label}</span>
+                    {ind.active && <Check className="w-3.5 h-3.5 text-slate-400" />}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Theme Toggle (Icon only) */}
           <button
             onClick={() => setIsLightMode(!isLightMode)}
-            className={`px-2 py-1 rounded-lg text-[11px] font-bold flex items-center space-x-1 border transition-colors cursor-pointer ${
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
               isLightMode
-                ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                ? 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-white'
             }`}
-            title={isLightMode ? 'Switch to Dark Mode' : 'Switch to Day Light Mode'}
+            title={isLightMode ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
           >
-            {isLightMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
-            <span>{isLightMode ? 'Dark' : 'Light'}</span>
+            {isLightMode ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
           </button>
 
+          {/* Refresh Candles */}
           <button
             onClick={() => fetchLiveChart(selectedSymbol, false)}
-            className={`p-1 rounded transition-colors cursor-pointer ${
-              isLightMode ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+              isLightMode
+                ? 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                : 'bg-slate-900 text-slate-300 border-slate-800 hover:bg-slate-800 hover:text-white'
             }`}
             title="Refresh Candles"
           >
             <RotateCcw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
-      </div>
-
-      {/* Support & Resistance Drawing Toolbar */}
-      <div
-        className={`flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b text-[11px] ${
-          isLightMode ? 'border-slate-100' : 'border-slate-800/60'
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`text-[10px] font-bold uppercase tracking-wider mr-1 ${isLightMode ? 'text-slate-400' : 'text-slate-500'}`}>
-            S/R Tools:
-          </span>
-          <button
-            onClick={() => setDrawMode(drawMode === 'SUPPORT' ? 'none' : 'SUPPORT')}
-            className={`px-2.5 py-1 rounded-md font-bold flex items-center space-x-1 border transition-all cursor-pointer ${
-              drawMode === 'SUPPORT'
-                ? 'bg-emerald-600 text-white border-emerald-500 animate-pulse'
-                : isLightMode
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
-            }`}
-          >
-            <Minus className="w-3 h-3" />
-            <span>{drawMode === 'SUPPORT' ? 'Click Chart for Support...' : '+ Draw Support'}</span>
-          </button>
-          <button
-            onClick={() => setDrawMode(drawMode === 'RESISTANCE' ? 'none' : 'RESISTANCE')}
-            className={`px-2.5 py-1 rounded-md font-bold flex items-center space-x-1 border transition-all cursor-pointer ${
-              drawMode === 'RESISTANCE'
-                ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
-                : isLightMode
-                  ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
-                  : 'bg-rose-500/10 text-rose-400 border-rose-500/30 hover:bg-rose-500/20'
-            }`}
-          >
-            <Minus className="w-3 h-3" />
-            <span>{drawMode === 'RESISTANCE' ? 'Click Chart for Resistance...' : '+ Draw Resistance'}</span>
-          </button>
-
-          {/* Manual Price Input */}
-          <div className="flex items-center space-x-1 ml-1">
-            <input
-              type="number"
-              step="0.5"
-              value={manualSRInput}
-              onChange={(e) => setManualSRInput(e.target.value)}
-              placeholder="Price..."
-              className={`w-24 px-2 py-0.5 rounded-md border font-mono text-[11px] ${
-                isLightMode
-                  ? 'bg-slate-50 border-slate-300 text-slate-900'
-                  : 'bg-slate-900 border-slate-700 text-white'
-              }`}
-            />
-            <button
-              onClick={() => {
-                const p = parseFloat(manualSRInput);
-                if (p > 0) {
-                  addCustomSRLevel(p <= spot ? 'SUPPORT' : 'RESISTANCE', p);
-                  setManualSRInput('');
-                }
-              }}
-              className={`px-2 py-0.5 rounded-md font-bold flex items-center space-x-0.5 border cursor-pointer ${
-                isLightMode
-                  ? 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
-                  : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
-              }`}
-              title="Add Support (below spot) or Resistance (above spot)"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Add</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Active Drawn Levels Chips */}
-        {symbolSRLevels.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1">
-            {symbolSRLevels.map((lvl) => (
-              <span
-                key={lvl.id}
-                className={`inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                  lvl.type === 'SUPPORT'
-                    ? isLightMode
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                    : isLightMode
-                      ? 'bg-rose-50 text-rose-700 border-rose-200'
-                      : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                }`}
-              >
-                <span>{lvl.type === 'SUPPORT' ? 'S' : 'R'}: {lvl.price}</span>
-                <button
-                  onClick={() => removeCustomSRLevel(lvl.id)}
-                  className="hover:opacity-70 cursor-pointer ml-0.5"
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-            <button
-              onClick={clearSymbolSRLevels}
-              className={`p-1 rounded text-[10px] flex items-center space-x-0.5 cursor-pointer ${
-                isLightMode ? 'text-slate-500 hover:text-rose-600' : 'text-slate-400 hover:text-rose-400'
-              }`}
-              title="Clear all drawn S/R lines"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          </div>
-        )}
       </div>
 
       {/* Subheader: Hover OHLC details or Error notice */}
@@ -803,41 +697,260 @@ export const LiveMarketChart: React.FC<LiveMarketChartProps> = ({
           </div>
         ) : (
           <div className="text-[10px] text-slate-500">
-            {selectedSymbol} 5m Real-Time Candles • Zoom & pan stay locked across live updates
+            {selectedSymbol} • 5m {drawMode !== 'none' ? `• Click chart to place ${drawMode.toLowerCase()} level` : ''}
           </div>
         )}
 
         {chartData?.levels?.cpr && !chartError && (
-          <div className="hidden md:flex items-center space-x-2 text-[10px]">
-            <span className="text-sky-500 font-semibold">CPR:</span>
+          <div className="hidden md:flex items-center space-x-2 text-[10px] text-slate-400">
+            <span className="font-semibold">CPR</span>
             <span>TC {chartData.levels.cpr.tc}</span>
             <span>•</span>
-            <span className="text-sky-500 font-bold">P {chartData.levels.cpr.pivot}</span>
+            <span className={isLightMode ? 'text-slate-700 font-semibold' : 'text-slate-200 font-semibold'}>P {chartData.levels.cpr.pivot}</span>
             <span>•</span>
             <span>BC {chartData.levels.cpr.bc}</span>
           </div>
         )}
       </div>
 
-      {/* Lightweight Charts Canvas */}
-      <div
-        className={`relative w-full h-[380px] rounded-xl overflow-hidden ${
-          drawMode !== 'none' ? 'cursor-crosshair ring-2 ring-emerald-500/50' : ''
-        } ${isLightMode ? 'bg-white border border-slate-200' : 'bg-slate-950/40'}`}
-      >
-        {loading && (
-          <div
-            className={`absolute inset-0 flex items-center justify-center backdrop-blur-2xs z-20 ${
-              isLightMode ? 'bg-white/70' : 'bg-slate-950/60'
+      {/* TradingView-style Body: Left Icon-Only Toolbar + Chart Canvas */}
+      <div className="flex gap-2 items-stretch">
+        {/* Left Vertical Drawing Toolbar (Icons only, text only on hover, no gimmicky colors) */}
+        <div
+          className={`flex flex-col items-center py-1.5 px-1 rounded-xl border shrink-0 transition-all relative ${
+            isLightMode ? 'bg-slate-50 border-slate-200' : 'bg-[#131722] border-slate-800'
+          }`}
+        >
+          {/* Collapse / Open Toolbar Toggle */}
+          <button
+            onClick={() => {
+              setToolsOpen((prev) => !prev);
+              setPricePopoverOpen(false);
+              setLevelsPopoverOpen(false);
+            }}
+            className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+              isLightMode ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70' : 'text-slate-400 hover:text-white hover:bg-slate-800'
             }`}
           >
-            <div className="flex items-center space-x-2 text-emerald-500 text-xs font-semibold">
-              <RotateCcw className="w-4 h-4 animate-spin" />
-              <span>Streaming {selectedSymbol} live candles...</span>
+            {toolsOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+            <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+              {toolsOpen ? 'Hide Tools' : 'Show Tools'}
+            </span>
+          </button>
+
+          {toolsOpen && (
+            <div className="flex flex-col items-center space-y-1 mt-1 pt-1 border-t border-slate-700/30">
+              {/* Crosshair / Default */}
+              <button
+                onClick={() => setDrawMode('none')}
+                className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+                  drawMode === 'none'
+                    ? isLightMode
+                      ? 'bg-slate-200 text-slate-900'
+                      : 'bg-slate-800 text-white'
+                    : isLightMode
+                      ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Crosshair className="w-4 h-4" />
+                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+                  Crosshair
+                </span>
+              </button>
+
+              {/* Draw Support */}
+              <button
+                onClick={() => setDrawMode(drawMode === 'SUPPORT' ? 'none' : 'SUPPORT')}
+                className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+                  drawMode === 'SUPPORT'
+                    ? isLightMode
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-700 text-white'
+                    : isLightMode
+                      ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <ArrowDownToLine className="w-4 h-4" />
+                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+                  Draw Support
+                </span>
+              </button>
+
+              {/* Draw Resistance */}
+              <button
+                onClick={() => setDrawMode(drawMode === 'RESISTANCE' ? 'none' : 'RESISTANCE')}
+                className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+                  drawMode === 'RESISTANCE'
+                    ? isLightMode
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-700 text-white'
+                    : isLightMode
+                      ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <ArrowUpFromLine className="w-4 h-4" />
+                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+                  Draw Resistance
+                </span>
+              </button>
+
+              {/* Add Price Level Popover Trigger */}
+              <div className="relative">
+                <button
+                  onClick={() => {
+                    setPricePopoverOpen((prev) => !prev);
+                    setLevelsPopoverOpen(false);
+                  }}
+                  className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+                    pricePopoverOpen
+                      ? isLightMode
+                        ? 'bg-slate-200 text-slate-900'
+                        : 'bg-slate-800 text-white'
+                      : isLightMode
+                        ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+                    Add Price Level
+                  </span>
+                </button>
+
+                {pricePopoverOpen && (
+                  <div
+                    className={`absolute left-full ml-2 top-0 p-2 rounded-lg border shadow-xl flex items-center space-x-1.5 z-30 ${
+                      isLightMode ? 'bg-white border-slate-200' : 'bg-[#131722] border-slate-800'
+                    }`}
+                  >
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={manualSRInput}
+                      onChange={(e) => setManualSRInput(e.target.value)}
+                      placeholder="Price..."
+                      className={`w-24 px-2 py-1 rounded border font-mono text-[11px] focus:outline-none ${
+                        isLightMode
+                          ? 'bg-slate-50 border-slate-300 text-slate-900'
+                          : 'bg-slate-900 border-slate-700 text-white'
+                      }`}
+                    />
+                    <button
+                      onClick={() => {
+                        const p = parseFloat(manualSRInput);
+                        if (p > 0) {
+                          addCustomSRLevel(p <= spot ? 'SUPPORT' : 'RESISTANCE', p);
+                          setManualSRInput('');
+                          setPricePopoverOpen(false);
+                        }
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                        isLightMode ? 'bg-slate-900 text-white' : 'bg-slate-700 text-white'
+                      }`}
+                    >
+                      Add
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Active Drawn Levels Popover Trigger */}
+              {symbolSRLevels.length > 0 && (
+                <div className="relative">
+                  <button
+                    onClick={() => {
+                      setLevelsPopoverOpen((prev) => !prev);
+                      setPricePopoverOpen(false);
+                    }}
+                    className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+                      levelsPopoverOpen
+                        ? isLightMode
+                          ? 'bg-slate-200 text-slate-900'
+                          : 'bg-slate-800 text-white'
+                        : isLightMode
+                          ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                    }`}
+                  >
+                    <Layers className="w-4 h-4" />
+                    <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+                      Active Levels ({symbolSRLevels.length})
+                    </span>
+                  </button>
+
+                  {levelsPopoverOpen && (
+                    <div
+                      className={`absolute left-full ml-2 top-0 w-44 p-1.5 rounded-lg border shadow-xl z-30 space-y-1 ${
+                        isLightMode ? 'bg-white border-slate-200 text-slate-800' : 'bg-[#131722] border-slate-800 text-slate-200'
+                      }`}
+                    >
+                      {symbolSRLevels.map((lvl) => (
+                        <div
+                          key={lvl.id}
+                          className={`flex items-center justify-between px-2 py-1 rounded text-[11px] font-mono ${
+                            isLightMode ? 'hover:bg-slate-100' : 'hover:bg-slate-800'
+                          }`}
+                        >
+                          <span>{lvl.type === 'SUPPORT' ? 'S' : 'R'} · {lvl.price}</span>
+                          <button
+                            onClick={() => removeCustomSRLevel(lvl.id)}
+                            className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Clear All Levels */}
+              {symbolSRLevels.length > 0 && (
+                <button
+                  onClick={() => {
+                    clearSymbolSRLevels();
+                    setLevelsPopoverOpen(false);
+                  }}
+                  className={`group relative p-2 rounded-lg transition-colors cursor-pointer ${
+                    isLightMode
+                      ? 'text-slate-500 hover:text-rose-600 hover:bg-slate-200/70'
+                      : 'text-slate-400 hover:text-rose-400 hover:bg-slate-800'
+                  }`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute left-full ml-2 top-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-medium shadow-md z-30">
+                    Clear All Levels
+                  </span>
+                </button>
+              )}
             </div>
-          </div>
-        )}
-        <div ref={chartContainerRef} className="w-full h-full" />
+          )}
+        </div>
+
+        {/* Lightweight Charts Canvas */}
+        <div
+          className={`relative flex-1 h-[380px] rounded-xl overflow-hidden ${
+            drawMode !== 'none' ? 'cursor-crosshair ring-1 ring-slate-400/60' : ''
+          } ${isLightMode ? 'bg-white border border-slate-200' : 'bg-slate-950/40'}`}
+        >
+          {loading && (
+            <div
+              className={`absolute inset-0 flex items-center justify-center backdrop-blur-2xs z-20 ${
+                isLightMode ? 'bg-white/70' : 'bg-slate-950/60'
+              }`}
+            >
+              <div className="flex items-center space-x-2 text-slate-400 text-xs font-medium">
+                <RotateCcw className="w-4 h-4 animate-spin" />
+                <span>Loading {selectedSymbol} candles...</span>
+              </div>
+            </div>
+          )}
+          <div ref={chartContainerRef} className="w-full h-full" />
+        </div>
       </div>
     </div>
   );

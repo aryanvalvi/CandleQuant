@@ -142,7 +142,6 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
           <div className="flex items-center justify-between text-xs mb-3">
             <div className="flex items-center space-x-2 text-emerald-600 font-bold">
               <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
               </span>
               <span className="tracking-wide uppercase text-[11px] font-extrabold text-emerald-700">
@@ -150,7 +149,7 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
               </span>
             </div>
             <span className="text-emerald-700 font-bold text-[11px] bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-md flex items-center space-x-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
               <span>Trade #2/2 Ready</span>
             </span>
           </div>
@@ -246,7 +245,7 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
               <span>CPR & 8/20 EMA Regimes Armed</span>
             </div>
             <div className="flex items-center space-x-2 text-slate-800 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
               <span>Awaiting 5m Candle Close & Breakout Confirmation</span>
             </div>
           </div>
@@ -301,7 +300,7 @@ export const ActivePositionCard: React.FC<ActivePositionCardProps> = ({
       <div>
         <div className="flex items-center justify-between text-xs mb-3">
           <div className="flex items-center space-x-1.5 text-emerald-600 font-bold">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
             <span>Active Position</span>
           </div>
           <span className="text-slate-500 font-semibold text-[11px] bg-slate-100 px-2 py-0.5 rounded-md">

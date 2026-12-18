@@ -1,26 +1,36 @@
 import React from 'react';
-import { 
-  LayoutDashboard, 
-  Activity, 
-  Cpu, 
+import {
+  LayoutDashboard,
+  Activity,
+  Cpu,
   FlaskConical,
-  FileText, 
-  Settings 
+  FileText,
+  Settings,
+  LogOut,
+  CheckCircle2
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 interface SidebarProps {
   currentTab: string;
   setCurrentTab: (tab: string) => void;
   systemLatency?: string;
   routerStatus?: string;
+  realBrokerData?: any;
+  apiConnected?: boolean;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   setCurrentTab,
   systemLatency = '0.84ms',
-  routerStatus = 'Active'
+  routerStatus = 'Active',
+  realBrokerData,
+  apiConnected = true
 }) => {
+  const { user, logout } = useAuth();
+  const clientCode = realBrokerData?.clientCode || user?.clientCode;
+  const isAngelConnected = Boolean(clientCode || apiConnected);
   const navItems = [
     { id: 'overview', label: 'Terminal Overview', icon: LayoutDashboard },
     { id: 'advance-paper', label: 'Advance Paper Trading', icon: FlaskConical, badge: 'PRO' },
@@ -35,11 +45,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="w-64 min-w-[16rem] bg-white border-r border-slate-200 flex flex-col justify-between h-screen sticky top-0 select-none z-20">
       <div>
         {/* Brand Header */}
-        <div className="p-6 border-b border-slate-100 flex items-center space-x-3">
-          <div className="flex items-center space-x-1">
-            <span className="w-2.5 h-6 bg-slate-900 rounded-xs"></span>
-            <span className="w-2.5 h-4 bg-emerald-500 rounded-xs"></span>
-          </div>
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center space-x-3">
+          <img
+            src="/CandleQuantLogo.png"
+            alt="CandleQuant logo"
+            className="w-10 h-10 rounded-lg object-contain bg-slate-950 p-0.5 shrink-0"
+          />
           <div>
             <div className="text-base font-bold text-slate-900 tracking-tight leading-none">
               CandleQuant
@@ -85,18 +96,48 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Footer System Status */}
-      <div className="p-4 border-t border-slate-100 space-y-2 text-[11px] font-medium">
-        <div className="flex items-center justify-between text-slate-500">
-          <span>System Latency</span>
-          <span className="font-mono text-slate-900 font-semibold">{systemLatency}</span>
+      {/* Footer System Status + User & Angel One Card */}
+      <div className="p-4 border-t border-slate-100 space-y-3 text-[11px] font-medium">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-slate-500">
+            <span>System Latency</span>
+            <span className="font-mono text-slate-900 font-semibold">{systemLatency}</span>
+          </div>
+          <div className="flex items-center justify-between text-slate-500">
+            <span>Router</span>
+            <span className="flex items-center space-x-1.5 text-emerald-600 font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span>{routerStatus}</span>
+            </span>
+          </div>
         </div>
-        <div className="flex items-center justify-between text-slate-500">
-          <span>Router</span>
-          <span className="flex items-center space-x-1.5 text-emerald-600 font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-            <span>● {routerStatus}</span>
-          </span>
+
+        {/* User + Angel One Connection + Logout */}
+        <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center shrink-0">
+              {user?.username?.charAt(0).toUpperCase() || 'A'}
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-900 truncate">
+                {user?.username || clientCode || 'Trader'}
+              </div>
+              <div className="flex items-center space-x-1 text-[10px] font-semibold truncate">
+                <CheckCircle2 className={`w-3 h-3 shrink-0 ${isAngelConnected ? 'text-emerald-600' : 'text-slate-400'}`} />
+                <span className={isAngelConnected ? 'text-emerald-700 truncate' : 'text-slate-500 truncate'}>
+                  {isAngelConnected ? `Angel One (${clientCode || 'Connected'})` : 'Angel One Offline'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            onClick={logout}
+            title="Logout"
+            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </aside>

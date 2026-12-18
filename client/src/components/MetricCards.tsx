@@ -136,7 +136,7 @@ export const MetricCards: React.FC<MetricCardsProps> = ({ kpis, paperMode = true
             <span className="flex items-center space-x-1.5">
               <span>{hasActive ? 'Session Live P&L' : 'Session Realized P&L'}</span>
               {hasActive && (
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
               )}
             </span>
             <span
